@@ -13,6 +13,7 @@ public class Student {
         this.rollNumber = rollNumber;
     }
 
+    // Getters
     public int getId() {
         return id;
     }
@@ -24,5 +25,19 @@ public class Student {
     }
     public String getRollNumber() {
         return rollNumber;
+    }
+
+    // Setters
+    public void setId(int id) {
+        this.id = id;
+    }
+    public void setName(String name) {
+        this.name = name;
+    }
+    public void setDepartment(String department) {
+        this.department = department;
+    }
+    public void setRollNumber(String rollNumber) {
+        this.rollNumber = rollNumber;
     }
 }
