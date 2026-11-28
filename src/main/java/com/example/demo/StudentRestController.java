@@ -23,19 +23,36 @@ public class StudentRestController {
     }
 
     @PostMapping("/students")
-    public String addStudent(@RequestBody Student student) {
+    public ResponseEntity<?> addStudent(@RequestBody Student student) {
+        // Validate student details
+        if (student == null ||
+            student.getId() <= 0 ||
+            student.getName() == null ||
+            student.getName().isBlank() ||
+            student.getDepartment() == null ||
+            student.getDepartment().isBlank() ||
+            student.getRollNumber() == null ||
+            student.getRollNumber().isBlank()) {
+            return ResponseEntity.badRequest()
+                .body("Student details cannot be empty");
+        }
+        // Check for duplicates
         for (Student existingStudent : students) {
             if (existingStudent.getId() == student.getId()) {
-                return "Student ID already exists";
+                return ResponseEntity.status(409)
+                    .body("Student ID already exists");
             }
-            if (existingStudent.getRollNumber()
-                .equalsIgnoreCase(student.getRollNumber())) {
-                return "Roll Number already exists";
+            if (student.getRollNumber().equalsIgnoreCase(
+                existingStudent.getRollNumber())) {
+                return ResponseEntity.status(409)
+                    .body("Roll Number already exists");
             }
         }
+        // Insert student
         students.add(student);
-        return "Student added successfully";
+        return ResponseEntity.status(201).body(student);
     }
+
 
 
     @PostMapping("/students/bulk")
