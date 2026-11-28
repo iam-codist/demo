@@ -31,4 +31,26 @@ public class StudentRestController {
         }
         return null;
     }
+    @GetMapping("/students/{id}")
+    public Student getStudentById(@PathVariable("id") int id) {
+        for (Student student : students) {
+            if (student.getId() == id) {
+                return student;
+            }
+        }
+        return null;
+    }
+
+    @GetMapping("/students/filter")
+    public List<Student> filterStudents(
+        @RequestParam("department") String department) {
+        List<Student> result = new ArrayList<>();
+        for (Student student : students) {
+            if (student.getDepartment()
+                .equalsIgnoreCase(department)) {
+                result.add(student);
+            }
+        }
+        return result;
+    }
 }
