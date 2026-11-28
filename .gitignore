@@ -31,4 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Environment variables and credentials
 .env
+.env.*
+!.env.example
