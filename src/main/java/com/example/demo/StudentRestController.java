@@ -10,11 +10,11 @@ import java.util.List;
 @RequestMapping("/api")
 public class StudentRestController {
     private final List<Student> students = new ArrayList<>(List.of(
-        new Student(101, "Arun", "CSE", "110128"),
-        new Student(102, "Priya", "IT", "110127"),
-        new Student(103, "Kumar", "ECE", "110128"),
-        new Student(104, "Divya", "CSE", "110129"),
-        new Student(105, "Rahul", "EEE", "110130")
+        new Student(101, "Arun", "CSE", "CSE001"),
+        new Student(102, "Priya", "IT", "CSE002"),
+        new Student(103, "Kumar", "ECE", "CSE003"),
+        new Student(104, "Divya", "CSE", "CSE004"),
+        new Student(105, "Rahul", "EEE", "CSE005")
     ));
 
     @GetMapping("/students")
