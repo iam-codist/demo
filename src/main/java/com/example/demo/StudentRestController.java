@@ -1,10 +1,10 @@
 package com.example.demo;
 
 import com.example.demo.model.Student;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 @RestController
 @RequestMapping("/api")
@@ -23,9 +23,70 @@ public class StudentRestController {
     }
 
     @PostMapping("/students")
-    public Student addStudent(@RequestBody Student student) {
+    public String addStudent(@RequestBody Student student) {
+        for (Student existingStudent : students) {
+            if (existingStudent.getId() == student.getId()) {
+                return "Student ID already exists";
+            }
+            if (existingStudent.getRollNumber()
+                .equalsIgnoreCase(student.getRollNumber())) {
+                return "Roll Number already exists";
+            }
+        }
         students.add(student);
-        return student;
+        return "Student added successfully";
+    }
+
+
+    @PostMapping("/students/bulk")
+    public ResponseEntity<?> addStudents(
+        @RequestBody List<Student> newStudents) {
+
+        if (newStudents.isEmpty()) {
+            return ResponseEntity.badRequest()
+                .body("Student list cannot be empty");
+        }
+        Set<Integer> ids = new HashSet<>();
+        Set<String> rollNumbers = new HashSet<>();
+        // Store existing IDs and roll numbers
+        for (Student student : students) {
+            ids.add(student.getId());
+            if (student.getRollNumber() != null) {
+                rollNumbers.add(
+                    student.getRollNumber()
+                        .toLowerCase(Locale.ROOT)
+                );
+            }
+        }
+        // Validate all incoming students
+        for (Student student : newStudents) {
+            if (student == null ||
+                student.getId() <= 0 ||
+                student.getName() == null ||
+                student.getName().isBlank() ||
+                student.getDepartment() == null ||
+                student.getDepartment().isBlank() ||
+                student.getRollNumber() == null ||
+                student.getRollNumber().isBlank()) {
+                return ResponseEntity.badRequest()
+                    .body("Invalid student details");
+            }
+            if (!ids.add(student.getId())) {
+                return ResponseEntity.status(409)
+                    .body("Duplicate ID: " + student.getId());
+            }
+            if (!rollNumbers.add(
+                student.getRollNumber()
+                    .toLowerCase(Locale.ROOT))) {
+                return ResponseEntity.status(409)
+                    .body("Duplicate Roll Number: "
+                        + student.getRollNumber());
+            }
+        }
+        // Insert only after all records pass validation
+        students.addAll(newStudents);
+        return ResponseEntity.status(201)
+            .body(newStudents);
     }
 
     @GetMapping("/student")
