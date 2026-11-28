@@ -1,10 +1,21 @@
 package com.example.demo.model;
 
-public class Student {
+import jakarta.persistence.*;
 
+@Entity
+@Table(name = "students")
+public class Student {
+    @Id
     private Integer id;
+    @Column(nullable = false)
     private String name;
+    @Column(nullable = false)
     private String department;
+    @Column(
+        name = "roll_number",
+        nullable = false,
+        unique = true
+    )
     private String rollNumber;
 
     public Student() {
