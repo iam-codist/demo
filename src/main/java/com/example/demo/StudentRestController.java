@@ -2,6 +2,8 @@ package com.example.demo;
 
 import com.example.demo.model.Student;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.ArrayList;
 import java.util.List;
 
 @RestController
@@ -14,7 +16,6 @@ public class StudentRestController {
         new Student(103, "Kumar", "ECE", "110128"),
         new Student(104, "Divya", "CSE", "110129"),
         new Student(105, "Rahul", "EEE", "110130")
-
     );
 
     @GetMapping("/students")
