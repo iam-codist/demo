@@ -90,7 +90,6 @@ public class StudentRestController {
                 student.getDepartment())
                 && student.getId() >= minId
                 && student.getId() <= maxId) {
-
                 result.add(student);
             }
         }
