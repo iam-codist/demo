@@ -3,12 +3,9 @@ package com.example.demo.controller;
 import com.example.demo.model.Student;
 import com.example.demo.service.StudentService;
 
-import jakarta.persistence.EntityExistsException;
-
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -26,10 +23,7 @@ public class StudentRestController {
     }
 
 
-    // ==========================================
-    // 1. GET ALL STUDENTS
-    // ==========================================
-
+    // 1. Retrieve all students
     @GetMapping("/students")
     public List<Student> getStudents() {
 
@@ -37,200 +31,144 @@ public class StudentRestController {
     }
 
 
-    // ==========================================
-    // 2. GET STUDENT - REQUEST PARAMETER
-    // ==========================================
-
+    // 2. Retrieve student using request parameter
     @GetMapping("/student")
-    public ResponseEntity<?> getStudent(
-        @RequestParam("id") Integer id) {
+    public ResponseEntity<Student> getStudentByParam(
+        @RequestParam Integer id) {
 
         return ResponseEntity.ok(
-            studentService.getStudentById(id));
+            studentService.getStudentById(id)
+        );
     }
 
-    // ==========================================
-    // 3. GET STUDENT - PATH VARIABLE
-    // ==========================================
 
+    // 3. Retrieve student using path variable
     @GetMapping("/students/{id}")
-    public ResponseEntity<?> getStudentById(
-        @PathVariable("id") Integer id) {
+    public ResponseEntity<Student> getStudentById(
+        @PathVariable Integer id) {
 
         return ResponseEntity.ok(
-            studentService.getStudentById(id));
+            studentService.getStudentById(id)
+        );
     }
 
-    // ==========================================
-    // 4. FILTER STUDENTS BY DEPARTMENT
-    // ==========================================
 
+    // 4. Filter students by department
     @GetMapping("/students/filter")
     public List<Student> filterStudents(
-        @RequestParam("department")
-        String department) {
+        @RequestParam String department) {
 
-        return studentService
-            .filterStudents(department);
+        return studentService.filterStudents(department);
     }
 
 
-    // ==========================================
-    // 5. MULTIPLE REQUEST PARAMETERS
-    // ==========================================
-
+    // 5. Filter using multiple request parameters
     @GetMapping("/students/search")
     public List<Student> searchStudents(
-        @RequestParam("department")
-        String department,
-
-        @RequestParam("minId") Integer minId,
-        @RequestParam("maxId") Integer maxId) {
+        @RequestParam String department,
+        @RequestParam Integer minId,
+        @RequestParam Integer maxId) {
 
         return studentService.searchStudents(
-            department, minId, maxId);
+            department,
+            minId,
+            maxId
+        );
     }
 
-    // ==========================================
-    // 6. MULTIPLE PATH VARIABLES
-    // ==========================================
 
+    // 6. Retrieve using multiple path variables
     @GetMapping("/departments/{department}/students/{id}")
-    public ResponseEntity<?> getDepartmentStudent(
-        @PathVariable("department")
-        String department,
-
-        @PathVariable("id") Integer id) {
+    public ResponseEntity<Student> getDepartmentStudent(
+        @PathVariable String department,
+        @PathVariable Integer id) {
 
         return ResponseEntity.ok(
             studentService.getDepartmentStudent(
-                department, id));
+                department,
+                id
+            )
+        );
     }
 
-    // ==========================================
-    // 7. PATH VARIABLE + REQUEST PARAMETER
-    // ==========================================
 
+    // 7. Combine path variable and optional request parameter
     @GetMapping("/departments/{department}/students")
     public List<Student> getStudentsByDepartment(
-        @PathVariable("department")
-        String department,
+        @PathVariable String department,
+        @RequestParam(required = false) String name) {
 
-        @RequestParam(
-            value = "name",
-            required = false
-        ) String name) {
-
-        return studentService
-            .getStudentsByDepartment(
-                department, name);
+        return studentService.getStudentsByDepartment(
+            department,
+            name
+        );
     }
 
-    // ==========================================
-    // 8. ADD INDIVIDUAL STUDENT
-    // ==========================================
 
+    // 8. Create a single student
     @PostMapping("/students")
-    public ResponseEntity<?> addStudent(
+    public ResponseEntity<Student> addStudent(
         @RequestBody Student student) {
 
-        return ResponseEntity.status(201)
-            .body(studentService
-                .addStudent(student));
+        return ResponseEntity
+            .status(HttpStatus.CREATED)
+            .body(studentService.addStudent(student));
     }
 
-    // ==========================================
-    // 9. ADD MULTIPLE STUDENTS
-    // ==========================================
 
+    // 9. Create multiple students
     @PostMapping("/students/bulk")
-    public ResponseEntity<?> addStudents(
-        @RequestBody List<Student> newStudents) {
+    public ResponseEntity<List<Student>> addStudents(
+        @RequestBody List<Student> students) {
 
-        return ResponseEntity.status(201)
-            .body(studentService
-                .addStudents(newStudents));
+        return ResponseEntity
+            .status(HttpStatus.CREATED)
+            .body(studentService.addStudents(students));
     }
 
-    // ==========================================
-    // 10. UPDATE STUDENT - PUT
-    // ==========================================
 
+    // 10. Update complete student details - PUT
     @PutMapping("/students/{id}")
-    public ResponseEntity<?> updateStudent(
-        @PathVariable("id") Integer id,
-        @RequestBody Student updatedStudent) {
+    public ResponseEntity<Student> updateStudent(
+        @PathVariable Integer id,
+        @RequestBody Student student) {
 
         return ResponseEntity.ok(
-            studentService.updateStudent(
-                id, updatedStudent));
+            studentService.updateStudent(id, student)
+        );
     }
 
-    // ==========================================
-    // 11. PARTIAL UPDATE - PATCH
-    // ==========================================
 
+    // 11. Update partial student details - PATCH
     @PatchMapping("/students/{id}")
-    public ResponseEntity<?> patchStudent(
-        @PathVariable("id") Integer id,
-        @RequestBody Student updatedStudent) {
+    public ResponseEntity<Student> patchStudent(
+        @PathVariable Integer id,
+        @RequestBody Student student) {
 
         return ResponseEntity.ok(
-            studentService.patchStudent(
-                id, updatedStudent));
+            studentService.patchStudent(id, student)
+        );
     }
 
-    // ==========================================
-    // 12. DELETE INDIVIDUAL STUDENT
-    // ==========================================
 
+    // 12. Delete a single student
     @DeleteMapping("/students/{id}")
-    public ResponseEntity<?> deleteStudent(
-        @PathVariable("id") Integer id) {
+    public ResponseEntity<Void> deleteStudent(
+        @PathVariable Integer id) {
 
         studentService.deleteStudent(id);
 
         return ResponseEntity.noContent().build();
     }
 
-    // ==========================================
-    // 13. DELETE MULTIPLE STUDENTS
-    // ==========================================
 
+    // 13. Delete multiple students
     @DeleteMapping("/students/bulk")
-    public ResponseEntity<?> deleteStudents(
-        @RequestParam("ids") List<Integer> ids) {
+    public ResponseEntity<Void> deleteStudents(
+        @RequestParam List<Integer> ids) {
 
         studentService.deleteStudents(ids);
 
         return ResponseEntity.noContent().build();
-    }
-
-    // ==========================================
-    // HANDLE BUSINESS VALIDATION ERRORS
-    // ==========================================
-
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<String> handleValidationError(
-        ResponseStatusException exception) {
-
-        return ResponseEntity
-            .status(exception.getStatusCode())
-            .body(exception.getReason());
-    }
-
-    // ==========================================
-    // HANDLE DATABASE CONSTRAINT ERRORS
-    // ==========================================
-
-    @ExceptionHandler({
-        DataIntegrityViolationException.class,
-        EntityExistsException.class
-    })
-    public ResponseEntity<String> handleDatabaseError(
-        RuntimeException exception) {
-
-        return ResponseEntity.status(409)
-            .body("Student data conflicts with database constraints");
     }
 }
