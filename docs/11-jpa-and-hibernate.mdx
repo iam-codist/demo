@@ -1,0 +1,51 @@
+# 11. JPA, Hibernate and persistence
+
+[Handbook](README.md) · Previous [Validation](10-validation.mdx) · Next [Repository derived queries](12-derived-queries.mdx)
+
+## From Java objects to rows
+
+Object-relational mapping, or ORM, connects Java objects to relational tables. Jakarta Persistence, commonly called JPA, defines mapping annotations and APIs such as `EntityManager`. Hibernate implements JPA and translates entity operations into SQL. Spring Data JPA adds repository interfaces and query derivation. JDBC provides the low-level database connection through the PostgreSQL driver.
+
+```text
+StudentService → Spring Data repository or EntityManager
+              → Hibernate ORM → JDBC → PostgreSQL
+```
+
+## Read the entity and its repository
+
+Open [Student.java](../src/main/java/com/example/demo/model/Student.java) and [StudentRepository.java](../src/main/java/com/example/demo/repository/StudentRepository.java).
+
+| Java property | PostgreSQL column | Mapping in this project |
+| --- | --- | --- |
+| `id` | `id` | `@Id` on an `Integer` primary key. The client supplies it on POST. |
+| `name` | `name` | Non-null string |
+| `department` | `department` | Non-null string |
+| `rollNumber` | `roll_number` | Explicit column name, non-null and unique |
+
+`@Entity` declares a persistent type. `@Table(name = "students")` chooses its table. With `@Id` on the field, this mapping uses field access. The class has a no-argument constructor and getters and setters. The project uses assigned identifiers. Adding `@GeneratedValue` would change how IDs are created and change the POST contract.
+
+`JpaRepository<Student, Integer>` identifies the managed entity and the Java type of its key. The interface already supplies methods such as `findAll()`, `findById(id)`, `existsById(id)`, `findAllById(ids)`, `save(student)`, `delete(student)` and `flush()`.
+
+## Connect persistence methods to CRUD
+
+| Operation | What this service calls |
+| --- | --- |
+| Create | `EntityManager.persist`, then repository `flush` |
+| Read | `findAll`, `findById` or a filtered query |
+| Update | Find the existing entity, change fields, then `saveAndFlush` |
+| Delete | Find matches, then `delete` or `deleteAll` |
+
+`new Student(...)` creates an in-memory object. Inside a transaction, `persist` makes a new entity managed and schedules insertion. A repository `save` may call `persist` or `merge` according to Spring Data’s new-entity detection. With a non-null manually assigned ID and the current mapping, `save` can use `merge`. The classroom create flow uses `persist` to express insert-only intent.
+
+`flush` synchronizes pending changes with the database. Commit makes the transaction durable, and a transaction can still roll back after a flush. The service flushes explicitly on create and uses `saveAndFlush` on update, which can bring database errors to the surface before the method returns.
+
+## Observe the database
+
+1. Load the [ten students](09-bulk-operations.mdx) and run `SELECT id, name, department, roll_number FROM students ORDER BY id;` in pgAdmin or `psql`.
+2. Send `GET /api/students/101`. Compare the SQL log with the JSON response and match `roll_number` to `rollNumber`.
+3. Restart the application and call the endpoint again. The row remains in PostgreSQL.
+4. Run a temporary student through the [CRUD lab](08-rest-crud.mdx). Find the matching INSERT, SELECT, UPDATE and DELETE statements in the app’s SQL log. The exact statements and when they appear can vary with Hibernate.
+
+Keep schema experiments in your classroom database. The current `ddl-auto=update` setting is intended for local development. Versioned migrations are the usual way to manage shared schemas.
+
+[Spring Data JPA entity persistence](https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html)

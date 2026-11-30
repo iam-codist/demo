@@ -1,0 +1,122 @@
+# 12. Repository derived queries
+
+[Handbook](README.md) · Previous [JPA and Hibernate](11-jpa-and-hibernate.mdx) · Next [Planned DTO lesson](planned/13-dto.mdx)
+
+Spring Data JPA turns method names into queries. Work through this lesson with [StudentRepository.java](../src/main/java/com/example/demo/repository/StudentRepository.java), [Student.java](../src/main/java/com/example/demo/model/Student.java) and the [ten-student dataset](09-bulk-operations.mdx#ten-student-payload).
+
+## How does Spring know what Department means?
+
+`StudentRepository` extends `JpaRepository<Student, Integer>`. Spring Data uses `Student` to resolve Java properties in repository method names and `Integer` for its ID type. Hibernate maps the properties to database columns.
+
+```java
+List<Student> findByDepartmentIgnoreCaseAndIdBetween(
+    String department, Integer minId, Integer maxId
+);
+```
+
+| Part | Meaning |
+| --- | --- |
+| `findBy` | Retrieve results satisfying the predicate that follows |
+| `Department` | Read the `department` property on `Student` |
+| `IgnoreCase` | Match that string property without regard to letter case |
+| `And` | Require the second condition as well |
+| `IdBetween` | Match the `id` property within the two inclusive bounds |
+
+The call `findByDepartmentIgnoreCaseAndIdBetween("cse", 101, 105)` returns Arun (`101`) and Divya (`104`) on the classroom data. The query has no sorting clause, so compare the set of IDs.
+
+```sql
+SELECT id, name, department, roll_number
+FROM students
+WHERE UPPER(department) = UPPER('cse')
+  AND id BETWEEN 101 AND 105;
+```
+
+The SQL in this lesson shows equivalent behavior. Hibernate usually binds arguments as parameters and may produce different SQL. Spring Data builds a repository proxy at startup, so the interface needs no handwritten method body. A declaration such as `findByAge(Integer age)` fails query initialization because `Student` has no `age` property. Use `RollNumber` in repository names and `roll_number` in SQL. The inherited `findById` always targets the entity identifier.
+
+## All six methods in the project
+
+| Declaration | Conceptual SQL predicate or operation | Result on the ten rows |
+| --- | --- | --- |
+| `List<Student> findByDepartmentIgnoreCase(String department)` | `UPPER(department) = UPPER(?)` | `"cse"` matches IDs 101, 104, 106, 109. |
+| `List<Student> findByDepartmentIgnoreCaseAndIdBetween(String department, Integer minId, Integer maxId)` | `UPPER(department) = UPPER(?) AND id BETWEEN ? AND ?` | `("cse", 101, 105)` matches 101 and 104. |
+| `Optional<Student> findByDepartmentIgnoreCaseAndId(String department, Integer id)` | `UPPER(department) = UPPER(?) AND id = ?` | `("CSE", 101)` returns Arun. `("IT", 101)` is empty. |
+| `List<Student> findByDepartmentIgnoreCaseAndNameIgnoreCase(String department, String name)` | `UPPER(department) = UPPER(?) AND UPPER(name) = UPPER(?)` | `("cse", "arun")` matches 101. |
+| `boolean existsByRollNumberIgnoreCase(String rollNumber)` | Check whether a row matches `UPPER(roll_number) = UPPER(?)`. | `"cse001"` returns `true`. |
+| `boolean existsByRollNumberIgnoreCaseAndIdNot(String rollNumber, Integer id)` | Check whether a row matches `UPPER(roll_number) = UPPER(?) AND id <> ?`. | `("cse001", 101)` returns `false`. `("cse001", 102)` returns `true`. |
+
+Use `List<Student>` for multiple matches, `Optional<Student>` when the predicate guarantees at most one match, and `boolean` for existence. Query results without a defined order can arrive in any order. The last method lets a student keep their own roll number during PUT or PATCH.
+
+## Keyword reference
+
+These 22 classroom examples show declarations you can try in a practice branch. The repository on the handbook’s base version contains the six methods above.
+
+| Keyword | Example declaration | Conceptual SQL or behavior |
+| --- | --- | --- |
+| `findBy` | `List<Student> findByName(String name)` | `WHERE name = ?` |
+| `And` | `List<Student> findByNameAndDepartment(String name, String department)` | `WHERE name = ? AND department = ?` |
+| `Or` | `List<Student> findByNameOrDepartment(String name, String department)` | `WHERE name = ? OR department = ?` |
+| `Between` | `List<Student> findByIdBetween(Integer minId, Integer maxId)` | `WHERE id BETWEEN ? AND ?`, including both endpoints |
+| `LessThan` | `List<Student> findByIdLessThan(Integer id)` | `WHERE id < ?` |
+| `GreaterThan` | `List<Student> findByIdGreaterThan(Integer id)` | `WHERE id > ?` |
+| `LessThanEqual` | `List<Student> findByIdLessThanEqual(Integer id)` | `WHERE id <= ?` |
+| `GreaterThanEqual` | `List<Student> findByIdGreaterThanEqual(Integer id)` | `WHERE id >= ?` |
+| `Not` | `List<Student> findByDepartmentNot(String department)` | `WHERE department <> ?` for a non-null argument |
+| `In` | `List<Student> findByIdIn(Collection<Integer> ids)` | `WHERE id IN (...)` using the supplied IDs |
+| `Containing` | `List<Student> findByNameContaining(String part)` | `LIKE '%value%'` |
+| `StartingWith` | `List<Student> findByNameStartingWith(String prefix)` | `LIKE 'value%'` |
+| `EndingWith` | `List<Student> findByNameEndingWith(String suffix)` | `LIKE '%value'` |
+| `IgnoreCase` | `List<Student> findByNameIgnoreCase(String name)` | `WHERE UPPER(name) = UPPER(?)` |
+| `IsNull` | `List<Student> findByNameIsNull()` | `WHERE name IS NULL` |
+| `IsNotNull` | `List<Student> findByNameIsNotNull()` | `WHERE name IS NOT NULL` |
+| `OrderBy` | `List<Student> findByDepartmentOrderByNameAsc(String department)` | Filter by department, then `ORDER BY name ASC` |
+| `countBy` | `long countByDepartment(String department)` | Count matching rows |
+| `existsBy` | `boolean existsByRollNumber(String rollNumber)` | Ask whether any row matches |
+| `deleteBy` | `long deleteByDepartment(String department)` | Delete matched entities and return their count |
+| `findFirst` | `Optional<Student> findFirstByOrderByIdDesc()` | Return the highest-ID student, if present |
+| `findTop3` | `List<Student> findTop3ByOrderByIdDesc()` | Return up to three students in descending ID order |
+
+Import `java.util.Collection`, `java.util.List` and `java.util.Optional` as needed. A derived `deleteBy…` method should run in a write transaction, for example from a `@Transactional` service method. It can load and delete matching entities individually. Practise deletion using temporary data. Because `name` has a database non-null constraint, `findByNameIsNull()` should return an empty list on the current schema.
+
+## Derived method, JPQL or native SQL
+
+Use a derived method for a short, readable predicate. Use JPQL when an explicit query over entities makes the logic easier to read. Use native SQL when you need database-specific syntax or features. The following examples have the same department-matching intent and could coexist under these distinct method names.
+
+```java
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+// Declarations inside StudentRepository
+List<Student> findByDepartmentIgnoreCase(String department);
+
+@Query("SELECT s FROM Student s WHERE UPPER(s.department) = UPPER(:department)")
+List<Student> findStudentsByDepartmentJpql(
+    @Param("department") String department
+);
+
+@Query(
+    value = "SELECT * FROM students WHERE UPPER(department) = UPPER(:department)",
+    nativeQuery = true
+)
+List<Student> findStudentsByDepartmentSql(
+    @Param("department") String department
+);
+```
+
+JPQL uses entities and Java properties, such as `Student` and `s.department`. Native SQL uses tables and columns, such as `students` and `roll_number`. The named parameter keeps user-supplied values separate from the query text.
+
+## Practise and check your answers
+
+First call the existing search endpoint `GET /api/students/search?department=cse&minId=101&maxId=105` and compare the results with the query above. Then, in your own practice branch, try the following methods inside the repository and call them from a local test or service. Keep only one declaration of any method name and signature already present.
+
+| Exercise | Method and expected result on the ten rows |
+| --- | --- |
+| Find Arun by a case-insensitive exact name | `findByNameIgnoreCase("arun")` → `101` |
+| Count CSE in either case | `countByDepartmentIgnoreCase("cse")` → `4` using a `long` return type |
+| Find IDs greater than 103 | `findByIdGreaterThan(103)` → `104`–`110` |
+| Find names starting with lowercase a, ignoring case | `findByNameStartingWithIgnoreCase("a")` → `101` |
+| Find names containing ar, ignoring case | `findByNameContainingIgnoreCase("ar")` → Arun (`101`), Kumar (`103`) and Karthik (`108`) |
+| Sort all students by name | `findAllByOrderByNameAsc()` → starts with Arun and Divya |
+| Find the highest ID and then the three highest | `findFirstByOrderByIdDesc()` → `110`. `findTop3ByOrderByIdDesc()` → `110`, `109`, `108`. |
+| Find several known IDs at once | `findByIdIn(List.of(101, 104, 109))` → the three matching students in any order |
+
+[Spring Data JPA query methods](https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html) · [Repository query keywords](https://docs.spring.io/spring-data/jpa/reference/repositories/query-keywords-reference.html)

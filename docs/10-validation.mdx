@@ -1,0 +1,44 @@
+# 10. Validation and HTTP errors
+
+[Handbook](README.md) · Previous [Bulk operations](09-bulk-operations.mdx) · Next [JPA and Hibernate](11-jpa-and-hibernate.mdx)
+
+An invalid request can fail at HTTP binding, in the service or at the database. Follow these layers to find where a request stopped.
+
+| Layer | What it checks here | Example |
+| --- | --- | --- |
+| Spring MVC and Jackson | Required inputs, conversion and JSON structure | `minId=abc` cannot bind to `Integer`. |
+| [StudentService.java](../src/main/java/com/example/demo/service/StudentService.java) | Required fields, business rules, missing records and duplicates | `rollNumber` is checked case-insensitively before insertion. |
+| [Student.java](../src/main/java/com/example/demo/model/Student.java) and PostgreSQL | Primary key, non-null columns and a unique constraint on `roll_number` | PostgreSQL rejects a repeated primary key even if a write reaches the database. |
+
+## Rules by operation
+
+- **Single and bulk POST.** Every student needs a positive integer `id` and non-blank `name`, `department` and `rollNumber`. A missing or blank field gives `400`. A duplicate ID or roll number gives `409`. Bulk POST also checks for duplicates within the payload and rejects an empty array.
+- **PUT.** Provide all three editable fields. The path selects the row, and the service ignores any body ID. When the body is valid and the row is missing, expect `404`.
+- **PATCH.** Provide at least one non-null editable field. `null` and omission both leave a field untouched. `{}`, a body containing only `id`, and a body whose editable fields are all `null` produce `400` when the target exists. Explicit blank editable values produce `400`. This method looks up the target first, so a missing target may return `404` before a field check.
+- **PUT and PATCH roll numbers.** The duplicate check excludes the target ID so a student can retain their own roll number. Another student’s roll number, even with different letter case, gives `409`.
+
+The service’s checks use `String.isBlank()`. A database `NOT NULL` constraint handles nulls and accepts an empty string. The application’s case-insensitive check and the database’s ordinary unique constraint also cover different cases. A service pre-check cannot by itself enforce case-insensitive uniqueness across concurrent requests.
+
+## Inspect the current error handling
+
+The service raises `ResponseStatusException` for expected errors. [StudentRestController.java](../src/main/java/com/example/demo/controller/StudentRestController.java) has a local `@ExceptionHandler` that returns its status and reason as text. Another local handler maps selected persistence exceptions to `409`. Malformed JSON and other request-binding failures can use Spring’s normal error handling, so their response shape can differ.
+
+The project uses handwritten checks. Jakarta Bean Validation can express shape rules with `@NotBlank`, `@NotNull` and `@Positive`, and Spring MVC can trigger those checks with `@Valid` on an appropriate request model. The [DTO lesson](planned/13-dto.mdx) introduces that design. Database-backed duplicate checks still belong in the business operation.
+
+## Try negative cases
+
+Load the [ten-student dataset](09-bulk-operations.mdx) first. For JSON requests, select `application/json` in Postman.
+
+| Request | Expected result |
+| --- | --- |
+| `POST /api/students` with a blank `name` and otherwise valid new details | `400` |
+| `POST /api/students` with new ID `922` and roll number `cse001` | `409` |
+| `POST /api/students/bulk` with `[]` | `400` |
+| `GET /api/student` with no query parameter | `400` |
+| `GET /api/students/999999`, assuming that ID is absent | `404` |
+| `PATCH /api/students/101` with an empty JSON object | `400` |
+| `PATCH /api/students/101` with `{"rollNumber":"IT001"}` | `409` |
+
+Re-read student `101` after the failed updates. Confirm the stored values match the original.
+
+[Spring MVC validation](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html)

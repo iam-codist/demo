@@ -1,0 +1,21 @@
+# 15. Spring Security
+
+[Handbook](../README.md) · Previous [Planned exception handling](14-exceptions.mdx)
+
+**Planned lesson.** Start after [REST CRUD](../08-rest-crud.mdx), [DTOs](13-dto.mdx) and [exception handling](14-exceptions.mdx).
+
+## Learning goals
+
+- Use authentication to identify a caller and authorization to decide what that caller may do.
+- Define endpoint rules with a Spring Security filter chain.
+- Understand password hashing through a Spring Security `PasswordEncoder`, the difference between `401` and `403`, and how the client’s authentication approach affects CSRF requirements.
+
+## Classroom lab
+
+Design a policy where the home page is public, authenticated readers can GET student records, and an administrator role is required to create, update or delete them. Include both bulk endpoints in the write policy. Decide how the client proves its identity and plan tests for anonymous, reader and administrator access. Treat a session-based browser and an API client using authorization headers as separate design cases.
+
+## Checkpoint
+
+For an API configured to return status codes, an anonymous request to a protected student endpoint receives `401`. A signed-in reader attempting a write receives `403`. An authorized administrator can create a valid student and receives `201`. The API response exposes only approved account fields.
+
+[Spring Security reference](https://docs.spring.io/spring-security/reference/)

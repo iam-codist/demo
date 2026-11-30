@@ -1,0 +1,57 @@
+# 01. Spring Boot, Java and Maven
+
+[Handbook](README.md) · Setup [macOS](02-macos-setup.mdx) or [Windows](03-windows-setup.mdx)
+
+## What you are building
+
+The Student Management application renders a home page and exposes a JSON API for student records. Spring Framework supplies the container and Spring MVC. Spring Boot starts that application with auto-configuration, starter dependencies and embedded Tomcat. PostgreSQL stores student records between application restarts.
+
+A Java Development Kit gives you `java` to launch programs and `javac` to compile them. The project targets **Java 21**. Maven resolves dependencies, compiles Java, runs tests and packages the application. The Maven Wrapper scripts in the repository fetch the project’s pinned Maven distribution on first use.
+
+## Start at the entry point
+
+Open [DemoApplication.java](../src/main/java/com/example/demo/DemoApplication.java).
+
+```java
+@SpringBootApplication
+public class DemoApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(DemoApplication.class, args);
+    }
+}
+```
+
+`@SpringBootApplication` combines configuration, auto-configuration and component scanning. Its package, `com.example.demo`, is the starting point for discovering application components in child packages. The [package lesson](07-packages-and-service.mdx) follows those components in a request.
+
+## Read the Maven configuration
+
+Open [pom.xml](../pom.xml). The Spring Boot parent manages most dependency versions. The Java property sets the language target, and the Spring Boot Maven plugin provides `spring-boot:run` and executable JAR packaging.
+
+| Dependency in the project | What it adds |
+| --- | --- |
+| `spring-boot-starter-webmvc` | Spring MVC, JSON conversion and embedded web server support |
+| `spring-boot-starter-thymeleaf` | Server-side HTML templates |
+| `spring-boot-starter-data-jpa` | Spring Data repositories and Hibernate ORM |
+| `org.postgresql:postgresql` | PostgreSQL JDBC driver |
+| `spring-boot-devtools` | Development features such as automatic restart |
+| `spring-boot-starter-webmvc-test` | Test support for the web stack, with test scope |
+
+[Spring Initializr](https://start.spring.io/) can scaffold another project. For this course, open the existing checkout so its packages and exercises match the handbook.
+
+| Maven goal | What to expect |
+| --- | --- |
+| `--version` | Wrapper Maven version and the Java runtime Maven selected |
+| `compile` | Compiled main Java sources under `target/` |
+| `test` | Test execution, including this project’s application-context test, which needs the database configuration |
+| `clean package` | Fresh build and executable JAR under `target/` after tests pass |
+| `spring-boot:run` | Running application with its configured HTTP port |
+
+Prefix the goal with `./mvnw` on macOS or `.\mvnw.cmd` in Windows PowerShell. The first run needs network access for the wrapper and dependencies.
+
+## Check your understanding
+
+1. Find the Java version and the PostgreSQL JDBC dependency in `pom.xml`.
+2. Identify which dependency allows the app to render `home.html`.
+3. Explain which tool starts the server and which process retains records after the Java process stops.
+
+[Spring Boot overview](https://spring.io/projects/spring-boot) · [Apache Maven Wrapper](https://maven.apache.org/tools/wrapper/)

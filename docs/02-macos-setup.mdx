@@ -1,0 +1,36 @@
+# 02. macOS setup
+
+[Handbook](README.md) · Next [PostgreSQL setup](04-postgresql-setup.mdx)
+
+## Install and select JDK 21
+
+1. In Terminal run `uname -m`. Select an AArch64 installer for `arm64` or an x64 installer for `x86_64`. On Apple Silicon, use a native Terminal session.
+2. Download and install the macOS **JDK 21** package. [Eclipse Temurin 21](https://adoptium.net/temurin/releases/?version=21)
+3. Run the following commands in a new Terminal window.
+
+```bash
+/usr/libexec/java_home -V
+export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+javac -version
+git --version
+```
+
+Both Java commands should report version 21. The exports apply to the current shell. If you want every new zsh shell to select JDK 21, add those two export lines to `~/.zshrc`. If Git prompts for Apple Command Line Tools, finish the installation and run `git --version` again.
+
+## Clone and open the project
+
+```bash
+git clone https://github.com/iam-codist/demo.git
+cd demo
+./mvnw --version
+```
+
+In IntelliJ IDEA, open the `demo` folder as a Maven project and choose JDK 21 for both the Project SDK and Maven runner. In VS Code, open the same folder, install the Extension Pack for Java, and select JDK 21 as the project runtime.
+
+## Verify
+
+Run `./mvnw compile` from the directory containing `pom.xml`. A successful compile verifies Java and dependency resolution. Configure the database before running the application or its context test. If you downloaded an archive and the wrapper has lost its executable bit, run `chmod +x mvnw` or clone with Git.
+
+If `./mvnw --version` shows a different JDK than your editor, compare the IDE’s Maven runner JDK to `JAVA_HOME` in the terminal.

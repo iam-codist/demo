@@ -1,0 +1,21 @@
+# 14. Centralized exception handling
+
+[Handbook](../README.md) · Previous [Planned DTOs](13-dto.mdx) · Next [Planned security](15-security.mdx)
+
+**Planned lesson.** Begin with the [current validation and local controller handlers](../10-validation.mdx).
+
+## Learning goals
+
+- Define meaningful domain errors for cases such as a missing student and a duplicate roll number.
+- Map domain and request errors uniformly with `@RestControllerAdvice` and `@ExceptionHandler`.
+- Design a JSON error contract using Spring’s `ProblemDetail` and field errors when appropriate.
+
+## Classroom lab
+
+Plan one body shape for malformed JSON, an invalid student, a missing ID and a duplicate roll number. Give each case an HTTP status and a short client-facing explanation. Decide which information belongs in server logs, such as an internal exception or stack trace. Preserve failure behavior for bulk writes when the operation throws an exception.
+
+## Checkpoint
+
+The same missing-student case produces `404` whether triggered by the ID query parameter or path variable. Duplicate input produces `409`. Binding errors produce `400`. The client can parse the common fields in each error response and use field details when available.
+
+[Spring MVC error responses](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html)

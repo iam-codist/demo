@@ -1,0 +1,77 @@
+# 04. PostgreSQL setup and pgAdmin
+
+[Handbook](README.md) · Next [Connect and run](05-connect-and-run.mdx)
+
+PostgreSQL is the database server. `psql` and pgAdmin are clients that connect to it. You will connect first as a local database administrator to create the classroom database, then use an application role for Spring Boot.
+
+## Install and start the server
+
+### Windows
+
+1. Use the EDB installer listed by PostgreSQL. Keep PostgreSQL Server, Command Line Tools and optionally pgAdmin. Record the local `postgres` administrator password and port. The examples use `5432`. [PostgreSQL for Windows](https://www.postgresql.org/download/windows/)
+2. Open **Services** and confirm the installed PostgreSQL service is running. Use SQL Shell (psql) from Start, or add the installation’s `bin` directory to your user `Path` and open a new PowerShell window.
+3. Connect using the password chosen during installation. In SQL Shell (psql), enter the equivalent host, database, port and username when prompted.
+
+```powershell
+psql -h localhost -p 5432 -U postgres -d postgres
+```
+
+### macOS
+
+For a graphical installer, follow the EDB option on the [PostgreSQL macOS download page](https://www.postgresql.org/download/macosx/) and connect as the administrator configured in that installer.
+
+If you already use Homebrew, this is one way to install a local instance. The default Homebrew cluster is normally initialized with your macOS account as its database administrator.
+
+```bash
+brew install postgresql@18
+brew services start postgresql@18
+export PATH="$(brew --prefix postgresql@18)/bin:$PATH"
+pg_isready -h localhost -p 5432
+psql -p 5432 -d postgres
+```
+
+If you already have PostgreSQL on port 5432, use that instance or configure a different port for your classroom instance. Use the same chosen port in `psql`, pgAdmin and the application’s `DB_PORT`.
+
+## Create the classroom role and database
+
+Run these once in an administrator’s **psql** session. `\password` prompts for the new password with hidden input. Record it for the next lesson.
+
+```sql
+CREATE ROLE student_app LOGIN;
+\password student_app
+CREATE DATABASE student_management OWNER student_app;
+```
+
+`student_app` owns this classroom database and can create its tables without superuser privileges. If the role or database already exists, inspect it before continuing. Use `\du` to list roles and `\l` to list databases and owners in `psql`.
+
+Verify the app role in a new terminal. The `-W` option prompts for its password.
+
+```bash
+psql -h localhost -p 5432 -U student_app -d student_management -W
+```
+
+```sql
+SELECT current_database(), current_user;
+```
+
+Expect `student_management` and `student_app`.
+
+## Connect with pgAdmin
+
+1. Open pgAdmin. In the browser tree choose **Register → Server**. Under General, pick a name such as `Student Management Local`.
+2. Under Connection, provide `localhost`, port `5432`, maintenance database `student_management` and username `student_app`. Use the role’s PostgreSQL password.
+3. Expand the database, open **Query Tool** and run the verification query above. In Query Tool, run SQL statements only. Commands starting with a backslash, such as `\password`, belong to `psql`. [pgAdmin connection settings](https://www.pgadmin.org/docs/pgadmin4/latest/server_dialog.html)
+
+## Troubleshoot access
+
+| Symptom | Check |
+| --- | --- |
+| Connection refused | Confirm the PostgreSQL service is running and check the host and port. `pg_isready` can check server availability. |
+| Password authentication failed | Confirm the role name, port and password against the intended cluster. |
+| Database does not exist | Check `\l` or the database list in pgAdmin and confirm spelling. |
+| App-role password forgotten | Connect with an authorized administrator, run `\password student_app`, then update the app and pgAdmin connection. |
+| Administrator password forgotten | Ask the person who administers the cluster or follow the installer’s local recovery procedure. For a brand-new classroom cluster, a fresh instance on another port can preserve the existing data. |
+
+A pgAdmin master password, when configured, protects stored connection credentials. The PostgreSQL role password authenticates against the database server.
+
+[PostgreSQL psql reference](https://www.postgresql.org/docs/current/app-psql.html)
