@@ -12,7 +12,7 @@ public class HomeController {
     public String home(Model model) {
         model.addAttribute("title", "Student Management System");
         model.addAttribute("message", "Welcome to Spring Boot MVC");
-        model.addAttribute("studentName",   "Arun");
+        model.addAttribute("studentName",   "Babu");
         return "home";
     }
 

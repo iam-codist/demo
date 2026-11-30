@@ -49,7 +49,6 @@ public class StudentRestController {
             studentService.getStudentById(id));
     }
 
-
     // ==========================================
     // 3. GET STUDENT - PATH VARIABLE
     // ==========================================
@@ -61,7 +60,6 @@ public class StudentRestController {
         return ResponseEntity.ok(
             studentService.getStudentById(id));
     }
-
 
     // ==========================================
     // 4. FILTER STUDENTS BY DEPARTMENT
@@ -93,7 +91,6 @@ public class StudentRestController {
             department, minId, maxId);
     }
 
-
     // ==========================================
     // 6. MULTIPLE PATH VARIABLES
     // ==========================================
@@ -109,7 +106,6 @@ public class StudentRestController {
             studentService.getDepartmentStudent(
                 department, id));
     }
-
 
     // ==========================================
     // 7. PATH VARIABLE + REQUEST PARAMETER
@@ -130,7 +126,6 @@ public class StudentRestController {
                 department, name);
     }
 
-
     // ==========================================
     // 8. ADD INDIVIDUAL STUDENT
     // ==========================================
@@ -144,7 +139,6 @@ public class StudentRestController {
                 .addStudent(student));
     }
 
-
     // ==========================================
     // 9. ADD MULTIPLE STUDENTS
     // ==========================================
@@ -157,7 +151,6 @@ public class StudentRestController {
             .body(studentService
                 .addStudents(newStudents));
     }
-
 
     // ==========================================
     // 10. UPDATE STUDENT - PUT
@@ -173,7 +166,6 @@ public class StudentRestController {
                 id, updatedStudent));
     }
 
-
     // ==========================================
     // 11. PARTIAL UPDATE - PATCH
     // ==========================================
@@ -188,7 +180,6 @@ public class StudentRestController {
                 id, updatedStudent));
     }
 
-
     // ==========================================
     // 12. DELETE INDIVIDUAL STUDENT
     // ==========================================
@@ -201,7 +192,6 @@ public class StudentRestController {
 
         return ResponseEntity.noContent().build();
     }
-
 
     // ==========================================
     // 13. DELETE MULTIPLE STUDENTS
@@ -216,7 +206,6 @@ public class StudentRestController {
         return ResponseEntity.noContent().build();
     }
 
-
     // ==========================================
     // HANDLE BUSINESS VALIDATION ERRORS
     // ==========================================
@@ -229,7 +218,6 @@ public class StudentRestController {
             .status(exception.getStatusCode())
             .body(exception.getReason());
     }
-
 
     // ==========================================
     // HANDLE DATABASE CONSTRAINT ERRORS
