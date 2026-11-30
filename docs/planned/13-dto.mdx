@@ -1,0 +1,21 @@
+# 13. Data transfer objects
+
+[Handbook](../README.md) · Previous [Derived queries](../12-derived-queries.mdx) · Next [Planned exception handling](14-exceptions.mdx)
+
+**Planned lesson.** The current student endpoints bind and return the `Student` entity. Complete [validation](../10-validation.mdx) and [entity mapping](../11-jpa-and-hibernate.mdx) first.
+
+## Learning goals
+
+- Give student creation, replacement and response separate API types. Decide explicitly how PATCH should represent missing fields and explicit nulls.
+- Map request types to the entity and map the entity to a response type at the application boundary.
+- Use Jakarta Bean Validation for request shape and keep database-backed rules in the service.
+
+## Classroom lab
+
+Sketch a `CreateStudentRequest` with `id`, `name`, `department` and `rollNumber`, an update request with only editable fields, and a `StudentResponse` containing the public fields. Decide where to use `@NotNull`, `@Positive` and `@NotBlank`. For bulk requests, plan how validation will cover the list and its elements. Draw how the existing POST request flows through the controller, the service, the mapper and the database.
+
+## Checkpoint
+
+A create request with a blank name produces `400`. A well-formed request with a taken roll number produces `409`. A valid request still produces `201` with the public student data. Future account responses expose only fields intended for the client and exclude password material.
+
+[Spring MVC request-body validation](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/requestbody.html)

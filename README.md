@@ -5,6 +5,10 @@ A hands-on Java backend development project designed to help students understand
 
 This project follows a progressive learning approach, starting from basic HTTP endpoints and gradually evolving into a database-backed backend application.
 
+## Student handbook
+
+[Open the Spring Boot Student Management handbook](docs/README.md) for the current PostgreSQL setup, REST API lab, ten-student dataset and repository query reference.
+
 ## Learning Objectives
 
 - Understand Spring Boot fundamentals.

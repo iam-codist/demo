@@ -1,0 +1,33 @@
+# 03. Windows setup
+
+[Handbook](README.md) · Next [PostgreSQL setup](04-postgresql-setup.mdx)
+
+## Install and select JDK 21
+
+1. In Windows Settings → System → About, check **System type**. Choose the matching Windows **JDK 21** installer. [Eclipse Temurin 21](https://adoptium.net/temurin/releases/?version=21)
+2. In the installer or Windows Environment Variables, set `JAVA_HOME` to the JDK installation directory and put `%JAVA_HOME%\bin` before older Java entries in `Path`. Open a new terminal after updating them.
+3. Install [Git for Windows](https://git-scm.com/install/windows). In a new PowerShell window, verify the tools.
+
+```powershell
+$env:JAVA_HOME
+where.exe java
+java -version
+javac -version
+git --version
+```
+
+Both Java commands should report version 21. If `where.exe java` lists multiple locations, the first matching path is the one PowerShell uses. The wrapper also reports the JDK it selected.
+
+## Clone and open the project
+
+```powershell
+git clone https://github.com/iam-codist/demo.git
+Set-Location demo
+.\mvnw.cmd --version
+```
+
+In IntelliJ IDEA, open the `demo` folder as a Maven project and set both the Project SDK and Maven runner to JDK 21. In VS Code, open the same folder, install the Extension Pack for Java, and select JDK 21 as the project runtime.
+
+## Verify
+
+Run `.\mvnw.cmd compile` from the directory containing `pom.xml`. Configure PostgreSQL before running the app or the context test. If PowerShell cannot find the wrapper, confirm your current directory with `Get-Location` and confirm `mvnw.cmd` is present. This handbook uses `curl.exe` in Windows examples so PowerShell invokes curl.

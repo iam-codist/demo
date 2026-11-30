@@ -1,0 +1,80 @@
+# 05. Connect PostgreSQL and run Spring Boot
+
+[Handbook](README.md) · Previous [PostgreSQL setup](04-postgresql-setup.mdx) · Next [MVC and Thymeleaf](06-mvc-and-thymeleaf.mdx)
+
+## Configure your local copy
+
+From the directory containing `pom.xml`, copy the committed [.env.example](../.env.example) to `.env`.
+
+```bash
+# macOS
+cp .env.example .env
+```
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+Edit `.env` locally. Set `DB_PASSWORD` to the password you assigned `student_app` and match your PostgreSQL port.
+
+```properties
+SERVER_PORT=8081
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=student_management
+DB_USERNAME=student_app
+DB_PASSWORD=
+```
+
+Put the value directly after the equals sign, without shell quotes. Spring imports this file as Java properties via [application.properties](../src/main/resources/application.properties). Run the IDE launch configuration with the repository root as its working directory so Spring can find `.env`. The template is committed and the real `.env` is Git-ignored. Run `git check-ignore .env` to verify the ignore rule before saving or staging work.
+
+`DB_PORT` is the PostgreSQL connection port. `SERVER_PORT` is the HTTP port used by browsers and Postman. Update the sample URLs if you change it.
+
+## Start the application
+
+```bash
+# macOS
+./mvnw spring-boot:run
+```
+
+```powershell
+# Windows PowerShell
+.\mvnw.cmd spring-boot:run
+```
+
+Keep this terminal open while testing. In an IDE, run the `main` method in [DemoApplication.java](../src/main/java/com/example/demo/DemoApplication.java).
+
+1. Open [the home page](http://localhost:8081/) and [the controller test](http://localhost:8081/test).
+2. Open [the student list](http://localhost:8081/api/students). A fresh classroom database returns `[]`.
+3. Connect to `student_management` as `student_app` in pgAdmin. Open Query Tool and run the query below. The app’s classroom setting `spring.jpa.hibernate.ddl-auto=update` lets Hibernate create or update its table during startup.
+
+```sql
+SELECT id, name, department, roll_number
+FROM students
+ORDER BY id;
+```
+
+Use `\d students` in `psql` to inspect the table structure. Once you have [loaded the sample students](09-bulk-operations.mdx), try the query again and group the records by department.
+
+```sql
+SELECT department, COUNT(*) AS student_count
+FROM students
+GROUP BY department
+ORDER BY department;
+```
+
+## Troubleshoot startup
+
+| Symptom | Where to look |
+| --- | --- |
+| Maven reports an unsupported Java release | Run the wrapper with `--version` and check it uses JDK 21. |
+| PostgreSQL rejects authentication | Check `DB_USERNAME`, `DB_PASSWORD` and the program’s working directory. Try the same connection with `psql`. |
+| PostgreSQL refuses the connection | Check that its service is running and your `DB_PORT` matches the service. |
+| Permission denied for schema `public` | Verify the classroom database and schema access for `student_app` with your database administrator. |
+| Port 8081 is already in use | Stop your previous classroom app or choose a different `SERVER_PORT` and use that port in requests. |
+| No `students` table | Check that Spring Boot fully started and Query Tool is connected to `student_management`. |
+
+Stop Spring Boot with Ctrl+C. To check the build with the database running, use `./mvnw test` or `.\mvnw.cmd test`.
+
+[Spring Boot external configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html)

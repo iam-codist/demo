@@ -1,0 +1,93 @@
+# 08. REST requests and CRUD
+
+[Handbook](README.md) · Previous [Packages and services](07-packages-and-service.mdx) · Next [Bulk operations](09-bulk-operations.mdx)
+
+Run the project with PostgreSQL. Examples use `http://localhost:8081`. All student endpoints are under `/api` because [StudentRestController.java](../src/main/java/com/example/demo/controller/StudentRestController.java) declares `@RequestMapping("/api")`.
+
+## Endpoint reference
+
+Replace student IDs and roll numbers with values from your classroom database. GET list responses may come back in any order. The search range includes both endpoints.
+
+| Method | Path and example | Success | What it does |
+| --- | --- | --- | --- |
+| GET | `/api/students` | `200` | Lists students |
+| GET | `/api/student?id=101` | `200` | Reads one student by query parameter |
+| GET | `/api/students/101` | `200` | Reads one student by path variable |
+| GET | `/api/students/filter?department=CSE` | `200` | Filters by department, ignoring case |
+| GET | `/api/students/search?department=CSE&minId=101&maxId=105` | `200` | Filters by department and inclusive ID range |
+| GET | `/api/departments/CSE/students/101` | `200` | Reads a student that matches both route values |
+| GET | `/api/departments/CSE/students` or `/api/departments/CSE/students?name=Arun` | `200` | Lists a department’s students, optionally filtering by exact name ignoring case |
+| POST | `/api/students` | `201` | Creates one student from a JSON object |
+| POST | `/api/students/bulk` | `201` | Creates students from a JSON array |
+| PUT | `/api/students/101` | `200` | Replaces the existing student’s three editable fields |
+| PATCH | `/api/students/101` | `200` | Updates the supplied, non-null editable fields |
+| DELETE | `/api/students/101` | `204` | Deletes one student |
+| DELETE | `/api/students/bulk?ids=101,102` | `204` | Deletes the IDs it finds, when at least one matches |
+
+## How request data becomes Java values
+
+| Annotation | Example | Where the value comes from |
+| --- | --- | --- |
+| `@PathVariable("id") Integer id` | `/api/students/101` | A named segment of the URL path |
+| `@RequestParam("id") Integer id` | `/api/student?id=101` | A named URL query parameter |
+| `@RequestParam(value = "name", required = false) String name` | `/api/departments/CSE/students?name=Arun` | An optional query parameter. The omitted value reaches this service as `null`. |
+| `@RequestBody Student student` | `POST /api/students` | A JSON object in the HTTP body |
+| `@RequestBody List<Student> newStudents` | `POST /api/students/bulk` | A JSON array in the HTTP body |
+
+A controller can use `defaultValue` with `@RequestParam` when omission should select a default. The current `name` filter uses `required = false` so the service can return all students in the department when no name is supplied.
+
+Jackson deserializes request JSON into Java values and serializes returned values to JSON. JSON uses `rollNumber`, the Java property. The SQL column is `roll_number`. `ResponseEntity` lets a controller select the HTTP status, headers and body.
+
+## Run a CRUD cycle in Postman
+
+Use a fresh ID and roll number if the example values are already taken. For POST, PUT and PATCH choose **Body → raw → JSON**. Check that `Content-Type` is `application/json`.
+
+1. **Create.** Send `POST http://localhost:8081/api/students` with the object below. Expect `201 Created` and the student JSON. The response contains the entity and status. This controller does not set a `Location` header.
+
+   ```json
+   {"id": 901, "name": "Asha", "department": "CSE", "rollNumber": "LAB901"}
+   ```
+
+2. **Read.** Send `GET http://localhost:8081/api/students/901`. Expect `200 OK`. Compare the same record using `GET /api/student?id=901`. On macOS or Windows PowerShell, use one of these commands.
+
+   ```bash
+   curl -i 'http://localhost:8081/api/student?id=901'
+   ```
+
+   ```powershell
+   curl.exe -i 'http://localhost:8081/api/student?id=901'
+   ```
+
+3. **Replace.** Send `PUT http://localhost:8081/api/students/901`. Expect `200 OK` with all three editable values below. The path ID identifies the existing row. A body ID is ignored on PUT and PATCH.
+
+   ```json
+   {"name": "Asha R", "department": "IT", "rollNumber": "LAB901"}
+   ```
+
+4. **Partially update.** Send `PATCH http://localhost:8081/api/students/901`. Expect `200 OK`. Re-read the student and confirm the name and roll number stayed the same.
+
+   ```json
+   {"department": "ECE"}
+   ```
+
+5. **Delete.** Send `DELETE http://localhost:8081/api/students/901`. Expect `204 No Content` with an empty response body. Try GET for the same ID and expect `404 Not Found`.
+
+## Interpret the response
+
+| Status | Classroom example |
+| --- | --- |
+| `200 OK` | Successful read, PUT or PATCH. A collection search with zero matches returns `[]`. |
+| `201 Created` | Successful POST, including bulk create |
+| `204 No Content` | Successful DELETE with no response body |
+| `400 Bad Request` | Invalid or missing required input, including malformed JSON |
+| `401 Unauthorized` | Authentication is required or failed in a secured API. See the planned security lesson. |
+| `403 Forbidden` | Access was refused, for example because the authenticated user lacks permission. |
+| `404 Not Found` | A single student does not exist, or the department and ID do not match |
+| `405 Method Not Allowed` | An existing path does not support the selected HTTP method |
+| `409 Conflict` | Duplicate student ID or roll number, or a mapped persistence constraint error |
+| `415 Unsupported Media Type` | An unsupported request body format was sent |
+| `500 Internal Server Error` | An unexpected server-side failure |
+
+Load the [bulk dataset](09-bulk-operations.mdx), then call `GET /api/students/search?department=cse&minId=101&maxId=105`. With only those ten rows, expect IDs `101` and `104`. Use `GET /api/departments/CSE/students?name=arun` and confirm the one match.
+
+[Spring MVC request-body binding](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/requestbody.html)

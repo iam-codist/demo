@@ -1,0 +1,63 @@
+# 07. Packages, dependency injection and the service layer
+
+[Handbook](README.md) · Previous [MVC and Thymeleaf](06-mvc-and-thymeleaf.mdx) · Next [REST CRUD](08-rest-crud.mdx)
+
+## Find the code by responsibility
+
+The source root follows Maven’s conventions. Java packages below `com.example.demo` match the directory structure.
+
+| Location | Responsibility | Project example |
+| --- | --- | --- |
+| `com.example.demo` | Bootstrap the application and define the default scanning root | [DemoApplication.java](../src/main/java/com/example/demo/DemoApplication.java) |
+| `controller` | Bind HTTP input and return a view, body or status | [HomeController.java](../src/main/java/com/example/demo/controller/HomeController.java), [StudentRestController.java](../src/main/java/com/example/demo/controller/StudentRestController.java) |
+| `model` | Define the persistent student’s fields and mapping | [Student.java](../src/main/java/com/example/demo/model/Student.java) |
+| `service` | Apply student-management rules and coordinate transactions | [StudentService.java](../src/main/java/com/example/demo/service/StudentService.java) |
+| `repository` | Expose persistence operations and derived queries | [StudentRepository.java](../src/main/java/com/example/demo/repository/StudentRepository.java) |
+| `src/main/resources` | Application settings and HTML templates | [application.properties](../src/main/resources/application.properties), [home.html](../src/main/resources/templates/home.html) |
+| `src/test/java` | Project tests | [DemoApplicationTests.java](../src/test/java/com/example/demo/DemoApplicationTests.java) |
+
+Larger applications may introduce `dto` for API shapes, `exception` for shared error handling, `config` for configuration and `security` for access control. The [planned modules](README.md#planned-lessons) show how those responsibilities could fit this project.
+
+## Inversion of control and constructor injection
+
+A bean is an object created or managed by the Spring container. Inversion of control means the container assembles the collaborating objects. Constructor injection is how a class declares the collaborators it needs.
+
+```java
+private final StudentService studentService;
+
+public StudentRestController(StudentService studentService) {
+    this.studentService = studentService;
+}
+```
+
+Spring discovers the controller through `@RestController` and the service through `@Service`. With one constructor, Spring can inject it without `@Autowired`. It injects the service’s repository and JPA `EntityManager` the same way. Spring Data creates the `StudentRepository` implementation at runtime from the interface. `Student` instances represent individual records and are created by Java code, JSON binding or Hibernate when needed.
+
+## Follow a request
+
+```text
+GET /api/students/101
+  StudentRestController binds id = 101
+  StudentService calls findById and handles a missing student
+  StudentRepository delegates persistence to JPA
+  Hibernate uses JDBC to query PostgreSQL
+  Spring MVC serializes the returned Student as JSON
+```
+
+For `POST /api/students`, the controller binds the body and chooses status `201`. The service validates values and checks duplicates through the repository. It calls `EntityManager.persist` to insert a student with a manually assigned ID, then flushes inside the service transaction.
+
+| Annotation | Role in the flow |
+| --- | --- |
+| `@SpringBootApplication` | Bootstraps the application and starts component scanning |
+| `@Controller`, `@RestController` | Declare web components |
+| `@RequestMapping` and method-specific mappings | Map HTTP paths and methods |
+| `@Service` | Marks the component that owns business operations |
+| `@Transactional` | Defines a transaction boundary around a service operation |
+| `@Entity`, `@Table`, `@Id`, `@Column` | Define persistent class, table, identifier and columns |
+
+`@Component` is a general stereotype. `@Repository` is used for handwritten data-access components. The current Spring Data interface is discovered through repository configuration.
+
+## Check your understanding
+
+Open `StudentService.addStudent`. Identify the line that asks about existing data, the line that schedules a new row and the method that sends the SQL to PostgreSQL. Then explain why creating `new Student(...)` by itself only creates a Java object in memory.
+
+[Spring dependency injection](https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html)

@@ -1,0 +1,73 @@
+# 09. Bulk operations and ten-student dataset
+
+[Handbook](README.md) · Previous [REST CRUD](08-rest-crud.mdx) · Next [Validation](10-validation.mdx)
+
+Use a classroom database. Check `GET /api/students` first. The IDs `101` through `110` and their roll numbers must be available. Keep this dataset until you complete the repository query lesson.
+
+## Ten-student payload
+
+In Postman send `POST http://localhost:8081/api/students/bulk`. Choose **Body → raw → JSON** and paste the entire array. Expect `201 Created` and ten student objects in the response.
+
+```json
+[
+  {"id": 101, "name": "Arun", "department": "CSE", "rollNumber": "CSE001"},
+  {"id": 102, "name": "Priya", "department": "IT", "rollNumber": "IT001"},
+  {"id": 103, "name": "Kumar", "department": "ECE", "rollNumber": "ECE001"},
+  {"id": 104, "name": "Divya", "department": "CSE", "rollNumber": "CSE002"},
+  {"id": 105, "name": "Rahul", "department": "EEE", "rollNumber": "EEE001"},
+  {"id": 106, "name": "Sanjay", "department": "CSE", "rollNumber": "CSE003"},
+  {"id": 107, "name": "Meena", "department": "IT", "rollNumber": "IT002"},
+  {"id": 108, "name": "Karthik", "department": "ECE", "rollNumber": "ECE002"},
+  {"id": 109, "name": "Sneha", "department": "CSE", "rollNumber": "CSE004"},
+  {"id": 110, "name": "Vijay", "department": "EEE", "rollNumber": "EEE002"}
+]
+```
+
+To use curl, save the array as `students.json` locally and run the corresponding command from that directory.
+
+```bash
+curl -i -X POST 'http://localhost:8081/api/students/bulk' \
+  -H 'Content-Type: application/json' \
+  --data-binary '@students.json'
+```
+
+```powershell
+curl.exe -i -X POST 'http://localhost:8081/api/students/bulk' -H 'Content-Type: application/json' --data-binary '@students.json'
+```
+
+## Verify the data
+
+Send `GET /api/students`. In pgAdmin or `psql`, run the following checks.
+
+```sql
+SELECT id, name, department, roll_number
+FROM students
+WHERE id BETWEEN 101 AND 110
+ORDER BY id;
+
+SELECT department, COUNT(*) AS student_count
+FROM students
+WHERE id BETWEEN 101 AND 110
+GROUP BY department
+ORDER BY department;
+```
+
+| Department | Count in this dataset |
+| --- | ---: |
+| CSE | 4 |
+| ECE | 2 |
+| EEE | 2 |
+| IT | 2 |
+| **Total** | **10** |
+
+## Observe the transaction
+
+Resend the same request. It returns `409 Conflict` and the row count stays at ten. The service validates every entry first, uses sets to check repeated IDs and case-insensitive roll numbers in the request, and checks existing records. It then persists the list and flushes inside one `@Transactional` method. If a write fails and the transaction rolls back, none of that batch’s writes commit.
+
+For a stronger check, send a batch with a valid new row (for example ID `921` and roll number `LAB921`) followed by a row with a fresh ID and existing roll number `cse001`. Expect `409`. Verify `GET /api/students/921` returns `404`.
+
+## Delete a set of classroom records
+
+Use temporary IDs from your own practice records. Send `DELETE /api/students/bulk?ids=931,932` with at least one of those IDs present. This endpoint reads IDs from query parameters and deletes every match. When one exists and the other is missing, it returns `204`. When neither exists, it returns `404`. A missing `ids` parameter returns `400`.
+
+Keep IDs `101`–`110` for the query lesson. To reload them later, first confirm that those IDs still belong to your sample rows, then delete only that set through `DELETE /api/students/bulk?ids=101,102,103,104,105,106,107,108,109,110` and repeat the POST.

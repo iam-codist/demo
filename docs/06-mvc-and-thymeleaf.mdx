@@ -1,0 +1,36 @@
+# 06. Spring MVC and Thymeleaf
+
+[Handbook](README.md) · Previous [Connect and run](05-connect-and-run.mdx) · Next [Packages and services](07-packages-and-service.mdx)
+
+Spring MVC matches incoming requests to controllers. The same web stack can render HTML for a browser and serialize Java values into JSON for an API client.
+
+## Trace the home page
+
+1. Request `GET /` in the browser. Spring MVC’s `DispatcherServlet` sends it to the method annotated with `@GetMapping("/")` in [HomeController.java](../src/main/java/com/example/demo/controller/HomeController.java).
+2. `home(Model model)` places `title`, `message` and `studentName` in the view model. These are values for the current HTML response.
+3. The method returns the view name `"home"`. Thymeleaf resolves it to [templates/home.html](../src/main/resources/templates/home.html) and evaluates the `th:text` attributes.
+4. The server sends the rendered HTML to the browser.
+
+```html
+<h1 th:text="${title}"></h1>
+<p th:text="${message}"></p>
+<h2 th:text="${studentName}"></h2>
+```
+
+The page’s student name is supplied directly by the controller. The [JPA entity](11-jpa-and-hibernate.mdx) represents a persisted record. Although both appear in discussions of models, they serve different parts of the application.
+
+## Compare three responses
+
+| Request | Controller style | What comes back |
+| --- | --- | --- |
+| `GET /` | `@Controller` with a view name | Rendered HTML |
+| `GET /test` | `@Controller` method with `@ResponseBody` | Plain text from the return value |
+| `GET /api/students` | `@RestController` | A JSON array serialized from `List<Student>` |
+
+`@RestController` combines `@Controller` and `@ResponseBody` semantics. A Spring Boot static HTML file, by comparison, can be placed under `src/main/resources/static/` and served directly. Dynamic templates belong under `templates/`. Form-oriented MVC methods can use `@ModelAttribute` to bind form fields to an object. The student API uses `@RequestBody` for JSON.
+
+## Practise in your browser
+
+Open DevTools → Network and load `/`, `/test` and `/api/students`. Inspect the status and response `Content-Type` each time. For `/`, confirm that the response contains the three rendered values. For `/api/students`, find the array in the response body.
+
+[Spring MVC annotated controllers](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller.html)
