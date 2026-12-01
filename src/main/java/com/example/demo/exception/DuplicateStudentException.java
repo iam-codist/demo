@@ -7,6 +7,4 @@ public class DuplicateStudentException
         super(message);
     }
 
-    public static class DuplicateUserException {
-    }
 }

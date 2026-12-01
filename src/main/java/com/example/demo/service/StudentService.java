@@ -1,415 +1,121 @@
 package com.example.demo.service;
 
+import com.example.demo.dto.request.StudentRequest;
+import com.example.demo.dto.response.StudentResponse;
+import com.example.demo.exception.*;
+import com.example.demo.mapper.StudentMapper;
 import com.example.demo.model.Student;
 import com.example.demo.repository.StudentRepository;
-
-import com.example.demo.exception.StudentNotFoundException;
-import com.example.demo.exception.DuplicateStudentException;
-import com.example.demo.exception.InvalidStudentException;
-
 import jakarta.persistence.EntityManager;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
+import java.util.*;
 
 @Service
+@Transactional(readOnly = true)
 public class StudentService {
+    private final StudentRepository students;
+    private final EntityManager entities;
 
-    private final StudentRepository studentRepository;
-    private final EntityManager entityManager;
-
-    // Constructor Dependency Injection
-    public StudentService(
-        StudentRepository studentRepository,
-        EntityManager entityManager) {
-
-        this.studentRepository = studentRepository;
-        this.entityManager = entityManager;
+    public StudentService(StudentRepository students, EntityManager entities) {
+        this.students = students;
+        this.entities = entities;
     }
 
-
-    // 1. Retrieve all students
-    public List<Student> getStudents() {
-
-        return studentRepository.findAll();
+    public List<StudentResponse> getStudents() { return responses(students.findAll()); }
+    public StudentResponse getStudentById(Integer id) {
+        return StudentMapper.toResponse(students.findById(id).orElseThrow(() -> missing(id)));
+    }
+    public List<StudentResponse> filterStudents(String department) {
+        return responses(students.findByDepartmentIgnoreCase(department));
+    }
+    public List<StudentResponse> searchStudents(String department, Integer minId, Integer maxId) {
+        return responses(students.findByDepartmentIgnoreCaseAndIdBetween(department, minId, maxId));
+    }
+    public StudentResponse getDepartmentStudent(String department, Integer id) {
+        return StudentMapper.toResponse(students.findByDepartmentIgnoreCaseAndId(department, id)
+            .orElseThrow(() -> new StudentNotFoundException("Student not found with ID: " + id + " in department: " + department)));
+    }
+    public List<StudentResponse> getStudentsByDepartment(String department, String name) {
+        if (name == null) return filterStudents(department);
+        return responses(students.findByDepartmentIgnoreCaseAndNameIgnoreCase(department, name));
     }
 
-
-    // 2. Retrieve student by ID
-    public Student getStudentById(Integer id) {
-
-        return studentRepository.findById(id)
-            .orElseThrow(() ->
-                new StudentNotFoundException(
-                    "Student not found with ID: " + id
-                )
-            );
-    }
-
-
-    // 3. Filter students by department
-    public List<Student> filterStudents(String department) {
-
-        return studentRepository
-            .findByDepartmentIgnoreCase(department);
-    }
-
-
-    // 4. Filter students by department and ID range
-    public List<Student> searchStudents(
-        String department,
-        Integer minId,
-        Integer maxId) {
-
-        return studentRepository
-            .findByDepartmentIgnoreCaseAndIdBetween(
-                department,
-                minId,
-                maxId
-            );
-    }
-
-
-    // 5. Retrieve student by department and ID
-    public Student getDepartmentStudent(
-        String department,
-        Integer id) {
-
-        return studentRepository
-            .findByDepartmentIgnoreCaseAndId(department, id)
-            .orElseThrow(() ->
-                new StudentNotFoundException(
-                    "Student not found with ID: " + id
-                        + " in department: " + department
-                )
-            );
-    }
-
-
-    // 6. Retrieve students by department and optional name
-    public List<Student> getStudentsByDepartment(
-        String department,
-        String name) {
-
-        if (name == null) {
-
-            return studentRepository
-                .findByDepartmentIgnoreCase(department);
-        }
-
-        return studentRepository
-            .findByDepartmentIgnoreCaseAndNameIgnoreCase(
-                department,
-                name
-            );
-    }
-
-
-    // 7. Create a single student
     @Transactional
-    public Student addStudent(Student student) {
-
-        validateStudent(student, true);
-
-        // Check duplicate student ID
-        if (studentRepository.existsById(student.getId())) {
-
-            throw new DuplicateStudentException(
-                "Student ID already exists: "
-                    + student.getId()
-            );
-        }
-
-        // Check duplicate roll number
-        if (studentRepository.existsByRollNumberIgnoreCase(
-            student.getRollNumber())) {
-
-            throw new DuplicateStudentException(
-                "Roll Number already exists: "
-                    + student.getRollNumber()
-            );
-        }
-
-        // Persist new student
-        entityManager.persist(student);
-
-        // Execute pending database operations
-        studentRepository.flush();
-
-        return student;
+    public StudentResponse addStudent(StudentRequest request) {
+        return addStudents(Collections.singletonList(request)).getFirst();
     }
 
-
-    // 8. Create multiple students
     @Transactional
-    public List<Student> addStudents(
-        List<Student> newStudents) {
-
-        // Validate empty list
-        if (newStudents == null || newStudents.isEmpty()) {
-
-            throw new InvalidStudentException(
-                "Student list cannot be empty"
-            );
+    public List<StudentResponse> addStudents(List<StudentRequest> requests) {
+        if (requests == null || requests.isEmpty()) throw new InvalidStudentException("Student list cannot be empty");
+        Set<Integer> ids = new HashSet<>();
+        Set<String> rolls = new HashSet<>();
+        List<Student> created = new ArrayList<>();
+        for (StudentRequest request : requests) {
+            if (request == null || request.id() == null || request.id() <= 0)
+                throw new InvalidStudentException("Invalid student details");
+            validateFields(request.name(), request.department(), request.rollNumber());
+            if (!ids.add(request.id()) || students.existsById(request.id()))
+                throw new DuplicateStudentException("Student ID already exists: " + request.id());
+            if (!rolls.add(request.rollNumber().toLowerCase(Locale.ROOT)) || students.existsByRollNumberIgnoreCase(request.rollNumber()))
+                throw new DuplicateStudentException("Roll Number already exists: " + request.rollNumber());
+            created.add(new Student(request.id(), request.name(), request.department(), request.rollNumber()));
         }
-
-        Set<Integer> studentIds = new HashSet<>();
-        Set<String> rollNumbers = new HashSet<>();
-
-        // Validate all students before insertion
-        for (Student student : newStudents) {
-
-            validateStudent(student, true);
-
-            // Check duplicate ID within request
-            if (!studentIds.add(student.getId())) {
-
-                throw new DuplicateStudentException(
-                    "Duplicate Student ID: "
-                        + student.getId()
-                );
-            }
-
-            // Normalize roll number for case-insensitive comparison
-            String normalizedRollNumber =
-                student.getRollNumber()
-                    .toLowerCase(Locale.ROOT);
-
-            // Check duplicate roll number within request
-            if (!rollNumbers.add(normalizedRollNumber)) {
-
-                throw new DuplicateStudentException(
-                    "Duplicate Roll Number: "
-                        + student.getRollNumber()
-                );
-            }
-
-            // Check duplicate ID in database
-            if (studentRepository.existsById(student.getId())) {
-
-                throw new DuplicateStudentException(
-                    "Student ID already exists: "
-                        + student.getId()
-                );
-            }
-
-            // Check duplicate roll number in database
-            if (studentRepository.existsByRollNumberIgnoreCase(
-                student.getRollNumber())) {
-
-                throw new DuplicateStudentException(
-                    "Roll Number already exists: "
-                        + student.getRollNumber()
-                );
-            }
-        }
-
-        // Insert students after successful validation
-        for (Student student : newStudents) {
-
-            entityManager.persist(student);
-        }
-
-        studentRepository.flush();
-
-        return newStudents;
+        // IDs are assigned in class. persist makes a concurrent duplicate an insert conflict.
+        created.forEach(entities::persist);
+        students.flush();
+        return responses(created);
     }
 
-
-    // 9. Update complete student information - PUT
     @Transactional
-    public Student updateStudent(
-        Integer id,
-        Student updatedStudent) {
-
-        validateStudent(updatedStudent, false);
-
-        Student existingStudent = getStudentById(id);
-
-        // Check duplicate roll number excluding current student
-        if (studentRepository
-            .existsByRollNumberIgnoreCaseAndIdNot(
-                updatedStudent.getRollNumber(),
-                id
-            )) {
-
-            throw new DuplicateStudentException(
-                "Roll Number already exists: "
-                    + updatedStudent.getRollNumber()
-            );
-        }
-
-        // Update all editable fields
-        existingStudent.setName(updatedStudent.getName());
-
-        existingStudent.setDepartment(
-            updatedStudent.getDepartment()
-        );
-
-        existingStudent.setRollNumber(
-            updatedStudent.getRollNumber()
-        );
-
-        return studentRepository.saveAndFlush(existingStudent);
+    public StudentResponse updateStudent(Integer id, StudentRequest request) {
+        Student existing = locked(id);
+        return applyFields(existing, request.name(), request.department(), request.rollNumber());
     }
 
-
-    // 10. Partially update student information - PATCH
     @Transactional
-    public Student patchStudent(
-        Integer id,
-        Student updatedStudent) {
-
-        Student existingStudent = getStudentById(id);
-
-        // Check whether any editable field is provided
-        if (updatedStudent == null
-            || (updatedStudent.getName() == null
-            && updatedStudent.getDepartment() == null
-            && updatedStudent.getRollNumber() == null)) {
-
-            throw new InvalidStudentException(
-                "No fields provided for update"
-            );
-        }
-
-        // Validate provided name
-        if (updatedStudent.getName() != null
-            && updatedStudent.getName().isBlank()) {
-
-            throw new InvalidStudentException(
-                "Student name cannot be empty"
-            );
-        }
-
-        // Validate provided department
-        if (updatedStudent.getDepartment() != null
-            && updatedStudent.getDepartment().isBlank()) {
-
-            throw new InvalidStudentException(
-                "Department cannot be empty"
-            );
-        }
-
-        // Validate provided roll number
-        if (updatedStudent.getRollNumber() != null
-            && updatedStudent.getRollNumber().isBlank()) {
-
-            throw new InvalidStudentException(
-                "Roll Number cannot be empty"
-            );
-        }
-
-        // Check duplicate roll number
-        if (updatedStudent.getRollNumber() != null
-            && studentRepository
-            .existsByRollNumberIgnoreCaseAndIdNot(
-                updatedStudent.getRollNumber(),
-                id
-            )) {
-
-            throw new DuplicateStudentException(
-                "Roll Number already exists: "
-                    + updatedStudent.getRollNumber()
-            );
-        }
-
-        // Update name if provided
-        if (updatedStudent.getName() != null) {
-
-            existingStudent.setName(updatedStudent.getName());
-        }
-
-        // Update department if provided
-        if (updatedStudent.getDepartment() != null) {
-
-            existingStudent.setDepartment(
-                updatedStudent.getDepartment()
-            );
-        }
-
-        // Update roll number if provided
-        if (updatedStudent.getRollNumber() != null) {
-
-            existingStudent.setRollNumber(
-                updatedStudent.getRollNumber()
-            );
-        }
-
-        return studentRepository.saveAndFlush(existingStudent);
+    public StudentResponse patchStudent(Integer id, StudentRequest request) {
+        Student existing = locked(id);
+        if (request.name() == null && request.department() == null && request.rollNumber() == null)
+            throw new InvalidStudentException("No fields provided for update");
+        return applyFields(existing, Objects.requireNonNullElse(request.name(), existing.getName()),
+            Objects.requireNonNullElse(request.department(), existing.getDepartment()),
+            Objects.requireNonNullElse(request.rollNumber(), existing.getRollNumber()));
     }
 
+    private StudentResponse applyFields(Student student, String name, String department, String roll) {
+        validateFields(name, department, roll);
+        if (students.existsByRollNumberIgnoreCaseAndIdNot(roll, student.getId()))
+            throw new DuplicateStudentException("Roll Number already exists: " + roll);
+        student.setName(name);
+        student.setDepartment(department);
+        student.setRollNumber(roll);
+        return StudentMapper.toResponse(students.saveAndFlush(student));
+    }
 
-    // 11. Delete a single student
     @Transactional
-    public void deleteStudent(Integer id) {
+    public void deleteStudent(Integer id) { students.delete(locked(id)); }
 
-        Student existingStudent = getStudentById(id);
-
-        studentRepository.delete(existingStudent);
-    }
-
-
-    // 12. Delete multiple students
     @Transactional
     public void deleteStudents(List<Integer> ids) {
-
-        // Validate student ID list
-        if (ids == null
-            || ids.isEmpty()
-            || ids.contains(null)) {
-
-            throw new InvalidStudentException(
-                "Student IDs cannot be empty"
-            );
-        }
-
-        List<Student> existingStudents =
-            studentRepository.findAllById(ids);
-
-        // Check whether any matching students exist
-        if (existingStudents.isEmpty()) {
-
-            throw new StudentNotFoundException(
-                "No matching students found"
-            );
-        }
-
-        studentRepository.deleteAll(existingStudents);
+        if (ids == null || ids.isEmpty() || ids.contains(null))
+            throw new InvalidStudentException("Student IDs cannot be empty");
+        var found = students.findAllById(ids);
+        if (found.isEmpty()) throw new StudentNotFoundException("No matching students found");
+        students.deleteAll(found);
     }
 
-
-    // 13. Common student validation method
-    private void validateStudent(
-        Student student,
-        boolean requireId) {
-
-        if (student == null
-
-            || (requireId
-            && (student.getId() == null
-            || student.getId() <= 0))
-
-            || student.getName() == null
-            || student.getName().isBlank()
-
-            || student.getDepartment() == null
-            || student.getDepartment().isBlank()
-
-            || student.getRollNumber() == null
-            || student.getRollNumber().isBlank()) {
-
-            throw new InvalidStudentException(
-
-                requireId
-                    ? "Invalid student details"
-                    : "Student details cannot be empty"
-            );
-        }
+    private Student locked(Integer id) { return students.lockById(id).orElseThrow(() -> missing(id)); }
+    private StudentNotFoundException missing(Integer id) {
+        return new StudentNotFoundException("Student not found with ID: " + id);
     }
+    private static List<StudentResponse> responses(List<Student> records) {
+        return records.stream().map(StudentMapper::toResponse).toList();
+    }
+    private static void validateFields(String name, String department, String roll) {
+        if (invalid(name) || invalid(department) || invalid(roll))
+            throw new InvalidStudentException("Student fields must contain 1 to 255 characters");
+    }
+    private static boolean invalid(String field) { return field == null || field.isBlank() || field.length() > 255; }
 }

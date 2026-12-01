@@ -18,6 +18,13 @@ public class Student {
     )
     private String rollNumber;
 
+    @OneToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "user_id", nullable = true, unique = true)
+    private User user;
+
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
+
     public Student() {
     }
     public Student(Integer id, String name,

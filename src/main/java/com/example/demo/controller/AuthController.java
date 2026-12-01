@@ -1,9 +1,10 @@
 package com.example.demo.controller;
 
-import com.example.demo.dto.RegisterRequest;
-import com.example.demo.dto.UserResponse;
+import com.example.demo.dto.request.RegisterRequest;
+import com.example.demo.dto.response.UserResponse;
 import com.example.demo.service.UserService;
 
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -23,8 +24,11 @@ public class AuthController {
     }
 
 
+    @GetMapping("/csrf")
+    public CsrfToken csrf(CsrfToken token) { return token; }
+
     // Register a new application user
-    @PostMapping("/register")
+    @PostMapping(value = "/register", consumes = "application/json")
     public ResponseEntity<UserResponse> register(
         @RequestBody RegisterRequest request) {
 

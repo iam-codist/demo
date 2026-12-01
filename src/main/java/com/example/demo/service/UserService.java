@@ -1,186 +1,126 @@
 package com.example.demo.service;
 
-import com.example.demo.dto.RegisterRequest;
-import com.example.demo.dto.UserResponse;
-
-import com.example.demo.model.User;
-import com.example.demo.model.Role;
-
-import com.example.demo.repository.UserRepository;
-
-import com.example.demo.exception.DuplicateUserException;
-import com.example.demo.exception.InvalidUserException;
-
+import com.example.demo.dto.request.RegisterRequest;
+import com.example.demo.dto.response.*;
+import com.example.demo.exception.*;
+import com.example.demo.mapper.*;
+import com.example.demo.model.*;
+import com.example.demo.repository.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.util.*;
 
 @Service
+@Transactional(readOnly = true)
 public class UserService {
+    private final UserRepository users;
+    private final RoleRepository roles;
+    private final StudentRepository students;
+    private final PasswordEncoder passwords;
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-
-
-    // Constructor Dependency Injection
-    public UserService(
-        UserRepository userRepository,
-        PasswordEncoder passwordEncoder) {
-
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
+    public UserService(UserRepository users, RoleRepository roles, StudentRepository students, PasswordEncoder passwords) {
+        this.users = users;
+        this.roles = roles;
+        this.students = students;
+        this.passwords = passwords;
     }
 
-
-    // Register a new user
     @Transactional
-    public UserResponse registerUser(
-        RegisterRequest request) {
-
-        // 1. Validate registration details
-        validateRegistration(request);
-
-
-        // 2. Normalize username and email
-        String username = request.username()
-            .trim()
-            .toLowerCase(Locale.ROOT);
-
-        String email = request.email()
-            .trim()
-            .toLowerCase(Locale.ROOT);
-
-
-        // 3. Check duplicate username
-        if (userRepository.existsByUsername(username)) {
-
-            throw new DuplicateUserException(
-                "Username already exists"
-            );
-        }
-
-
-        // 4. Check duplicate email
-        if (userRepository.existsByEmail(email)) {
-
-            throw new DuplicateUserException(
-                "Email already exists"
-            );
-        }
-
-
-        // 5. Hash password using BCrypt
-        String encodedPassword =
-            passwordEncoder.encode(
-                request.password()
-            );
-
-
-        // 6. Create User entity
-        User user = new User();
-
-        user.setUsername(username);
-        user.setEmail(email);
-        user.setPassword(encodedPassword);
-
-        // Public registration always creates a STUDENT
-        user.setRole(Role.STUDENT);
-
-        user.setEnabled(true);
-
-
-        // 7. Save user in PostgreSQL
-        User savedUser =
-            userRepository.saveAndFlush(user);
-
-
-        // 8. Convert Entity into Response DTO
-        return new UserResponse(
-            savedUser.getId(),
-            savedUser.getUsername(),
-            savedUser.getEmail(),
-            savedUser.getRole(),
-            savedUser.isEnabled()
-        );
+    public UserResponse registerUser(RegisterRequest request) {
+        String username = normalize(request.username());
+        if (username.length() < 3 || username.length() > 50 || username.contains(":") || username.chars().anyMatch(Character::isISOControl))
+            throw new InvalidUserException("Username must contain 3 to 50 characters without colons or control characters");
+        String email = validatedEmail(request.email());
+        String password = request.password();
+        if (password == null || password.isBlank() || password.length() < 8
+            || password.getBytes(StandardCharsets.UTF_8).length > 72)
+            throw new InvalidUserException("Password must contain at least 8 characters and at most 72 UTF-8 bytes");
+        if (users.existsByUsernameIgnoreCase(username) || users.existsByEmailIgnoreCase(email))
+            throw new DuplicateUserException("Username or email is already in use");
+        Role studentRole = role("STUDENT");
+        User account = new User(username, email, passwords.encode(password), studentRole);
+        return AccountMapper.toResponse(users.saveAndFlush(account));
     }
 
+    public List<UserResponse> list() { return users.findAll().stream().map(AccountMapper::toResponse).toList(); }
+    public UserResponse get(Long id) {
+        return AccountMapper.toResponse(users.findById(id).orElseThrow(this::missingUser));
+    }
+    public UserResponse ownProfile(String username) { return AccountMapper.toResponse(account(username)); }
+    public StudentResponse ownStudent(String username) {
+        return StudentMapper.toResponse(students.findByUser_Username(username)
+            .filter(student -> student.getUser().getRoles().stream().anyMatch(role -> role.getName().equals("STUDENT")))
+            .orElseThrow(ProfileNotLinkedException::new));
+    }
+    @Transactional
+    public UserResponse updateOwnEmail(String username, String email) {
+        User user = users.lockByUsername(username).orElseThrow(this::missingUser);
+        return updateEmail(user, email);
+    }
+    @Transactional
+    public UserResponse updateEmail(Long id, String input) {
+        return updateEmail(locked(id), input);
+    }
 
-    // Validate user registration details
-    private void validateRegistration(
-        RegisterRequest request) {
+    private UserResponse updateEmail(User user, String input) {
+        String email = validatedEmail(input);
+        if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmailIgnoreCase(email))
+            throw new DuplicateUserException("Email is already in use");
+        user.setEmail(email);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
 
-        if (request == null) {
-
-            throw new InvalidUserException(
-                "Registration details cannot be empty"
-            );
+    @Transactional
+    public UserResponse assignRoles(Long id, Set<String> names) {
+        if (names == null || names.isEmpty()) throw new InvalidUserException("Select at least one role");
+        lockAdminMembership();
+        User user = locked(id);
+        Set<Role> selection = new HashSet<>();
+        for (String name : names) selection.add(role(name));
+        if (!names.contains("ADMIN")) protectLastAdmin(user);
+        if (!names.contains("STUDENT") && students.existsByUser_Id(id)) {
+            throw new ConflictException("Unlink the academic record before removing the STUDENT role");
         }
+        user.replaceRoles(selection);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
 
+    @Transactional
+    public UserResponse setEnabled(Long id, Boolean enabled) {
+        if (enabled == null) throw new InvalidUserException("enabled is required");
+        lockAdminMembership();
+        User user = locked(id);
+        if (!enabled) protectLastAdmin(user);
+        user.setEnabled(enabled);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
 
-        // Validate username
-        if (request.username() == null
-            || request.username().isBlank()) {
-
-            throw new InvalidUserException(
-                "Username cannot be empty"
-            );
-        }
-
-        if (request.username().trim().length() < 3
-            || request.username().trim().length() > 50) {
-
-            throw new InvalidUserException(
-                "Username must contain 3 to 50 characters"
-            );
-        }
-
-
-        // Validate email
-        if (request.email() == null
-            || request.email().isBlank()) {
-
-            throw new InvalidUserException(
-                "Email cannot be empty"
-            );
-        }
-
-        if (request.email().trim().length() > 254
-            || !request.email().trim().matches(
-            "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
-
-            throw new InvalidUserException(
-                "Invalid email address"
-            );
-        }
-
-
-        // Validate password
-        if (request.password() == null
-            || request.password().isBlank()) {
-
-            throw new InvalidUserException(
-                "Password cannot be empty"
-            );
-        }
-
-        if (request.password().length() < 8) {
-
-            throw new InvalidUserException(
-                "Password must contain at least 8 characters"
-            );
-        }
-
-        // BCrypt supports passwords up to 72 bytes
-        if (request.password()
-            .getBytes(StandardCharsets.UTF_8)
-            .length > 72) {
-
-            throw new InvalidUserException(
-                "Password cannot exceed 72 UTF-8 bytes"
-            );
-        }
+    private User account(String username) {
+        return users.findByUsernameIgnoreCase(username).orElseThrow(this::missingUser);
+    }
+    private User locked(Long id) { return users.lockById(id).orElseThrow(this::missingUser); }
+    private ResourceNotFoundException missingUser() { return new ResourceNotFoundException("User not found"); }
+    private Role role(String name) {
+        return roles.findByName(name).orElseThrow(() -> new InvalidUserException("Unknown role"));
+    }
+    private void lockAdminMembership() {
+        // Serialize changes affecting the last enabled administrator across all instances.
+        roles.lockByName("ADMIN").orElseThrow();
+    }
+    private void protectLastAdmin(User user) {
+        if (user.isEnabled() && user.getRoles().stream().anyMatch(r -> r.getName().equals("ADMIN"))
+            && !users.existsByIdNotAndEnabledTrueAndRoles_Name(user.getId(), "ADMIN"))
+            throw new ConflictException("At least one enabled administrator is required");
+    }
+    private static String normalize(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+    private static String validatedEmail(String value) {
+        String email = normalize(value);
+        if (email.length() > 254 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))
+            throw new InvalidUserException("Invalid email address");
+        return email;
     }
 }

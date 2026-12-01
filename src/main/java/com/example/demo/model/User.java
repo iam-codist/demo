@@ -1,100 +1,65 @@
 package com.example.demo.model;
 
-import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "users")
 public class User {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = true, updatable = false)
     private String username;
-
     @Column(nullable = false, unique = true)
     private String email;
-
     @JsonIgnore
     @Column(nullable = false)
     private String password;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private Role role = Role.STUDENT;
-
     @Column(nullable = false)
     private boolean enabled = true;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
 
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "user_roles",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "role_id"))
+    private Set<Role> roles = new HashSet<>();
 
-    // Default constructor
-    public User() {
-    }
-
-
-    // Parameterized constructor
-    public User(
-        String username,
-        String email,
-        String password,
-        Role role) {
-
+    protected User() {}
+    public User(String username, String email, String passwordHash, Role role) {
         this.username = username;
         this.email = email;
-        this.password = password;
-        this.role = role;
+        this.password = passwordHash;
+        roles.add(role);
     }
 
-
-    // Getters and Setters
-
-    public Long getId() {
-        return id;
+    @PrePersist
+    private void onCreate() {
+        createdAt = Instant.now();
+        updatedAt = createdAt;
     }
+    @PreUpdate
+    private void onUpdate() { updatedAt = Instant.now(); }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
-    public void setUsername(String username) {
-        this.username = username;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    public String getPassword() {
-        return password;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
-    }
-
-    public Role getRole() {
-        return role;
-    }
-
-    public void setRole(Role role) {
-        this.role = role;
-    }
-
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
+    public Long getId() { return id; }
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public String getPassword() { return password; }
+    public boolean isEnabled() { return enabled; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Set<Role> getRoles() { return Set.copyOf(roles); }
+    public void setEmail(String email) { this.email = email; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public void replaceRoles(Set<Role> selection) {
+        roles.clear();
+        roles.addAll(selection);
+        updatedAt = Instant.now();
     }
 }

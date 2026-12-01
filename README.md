@@ -1,9 +1,12 @@
-# demo
 # Spring Boot – Student Management System
 
 A hands-on Java backend development project designed to help students understand Spring Boot, MVC architecture, RESTful Web Services, Spring Data JPA, Hibernate and CRUD operations through practical implementation.
 
 This project follows a progressive learning approach, starting from basic HTTP endpoints and gradually evolving into a database-backed backend application.
+
+For PostgreSQL setup, sign-in, the permission matrix, and a complete curl example, see the [security lab](docs/security-lab.md).
+
+The [student profile ownership lesson](docs/student-profile-ownership.mdx) covers the one-to-one mapping, administrator verification, concurrent requests, and a hands-on Postman lab.
 
 ## Learning Objectives
 
@@ -35,9 +38,9 @@ This project follows a progressive learning approach, starting from basic HTTP e
 | IntelliJ IDEA / VS Code | Development environment |
 | Postman | API testing |
 | Git and GitHub | Version control |
-| Spring Data JPA | Upcoming database integration |
-| Hibernate | Upcoming ORM implementation |
-| PostgreSQL | Planned relational database |
+| Spring Data JPA | Database access |
+| Hibernate | JPA implementation |
+| PostgreSQL | Persistent relational database |
 
 ## Prerequisites
 
@@ -98,6 +101,8 @@ code .
 
 ### 4. Run the Application
 
+Create the database or upgrade the existing installation first. Follow the [setup and migration instructions](docs/security-lab.md#running-the-lesson).
+
 Using IntelliJ IDEA, open `DemoApplication.java` and execute the main method.
 
 Alternatively, use the Maven Wrapper.
@@ -138,56 +143,28 @@ Current configuration:
 
 ```properties
 spring.application.name=demo
-server.port=8081
+server.port=${SERVER_PORT:8081}
+spring.jpa.hibernate.ddl-auto=validate
 ```
 
 The server port can be modified according to availability.
 
 ## Project Structure
 
-The project follows the standard Maven and Spring Boot directory structure.
+The Java packages live under `src/main/java/com/example/demo`.
 
-```text
-demo/
-├── .mvn/
-│   └── wrapper/
-├── src/
-│   ├── main/
-│   │   ├── java/
-│   │   │   └── com/example/demo/
-│   │   │       ├── DemoApplication.java
-│   │   │       ├── HelloController.java
-│   │   │       ├── StudentRestController.java
-│   │   │       └── model/
-│   │   │           └── Student.java
-│   │   └── resources/
-│   │       ├── static/
-│   │       ├── templates/
-│   │       │   └── home.html
-│   │       └── application.properties
-│   └── test/
-├── .gitignore
-├── mvnw
-├── mvnw.cmd
-├── pom.xml
-└── README.md
-```
-
-The project structure will expand as Service, Repository and database layers are introduced.
-
-## Understanding the Project Components
-
-| Component | Responsibility |
+| Package or file | Responsibility |
 |---|---|
-| DemoApplication.java | Application entry point |
-| HelloController.java | MVC controller and HTML rendering |
-| StudentRestController.java | Student REST API endpoints |
-| Student.java | Student data model |
-| home.html | Thymeleaf view template |
-| application.properties | Application configuration |
-| pom.xml | Maven dependencies and build configuration |
-| static/ | Static HTML, CSS, JavaScript and images |
-| templates/ | Dynamic HTML templates |
+| `DemoApplication.java` | Application entry point |
+| `controller` | MVC and REST endpoints |
+| `service` | Business rules, validation and transactions |
+| `repository` | Spring Data JPA queries |
+| `model` | Student, user, role and permission entities |
+| `dto/request`, `dto/response` | HTTP request and response contracts |
+| `mapper` | Convert entities into safe response DTOs |
+| `security`, `config` | Load users and authorities, configure login, recheck browser sessions |
+| `exception` | Domain exceptions and centralized HTTP error handling |
+| `db/migrate.sql` at the repository root | Transactional PostgreSQL schema migration |
 
 ## MVC Architecture
 
@@ -215,12 +192,13 @@ The application demonstrates both traditional MVC and REST API development.
 flowchart TD
     A[Client / Postman / Frontend]
     A -->|HTTP Request| B[REST Controller]
-    B --> C[Java Model and Collections]
+    B --> C[Service and JPA repository]
+    C --> G[(PostgreSQL)]
     C --> D[Jackson Serialization]
     D -->|JSON Response| A
 ```
 
-The initial implementation uses Java Collections for temporary data storage. This will later be replaced with database persistence using Spring Data JPA and Hibernate.
+Spring Data JPA stores records in PostgreSQL. Jackson converts the request and response DTOs to and from JSON.
 
 ## Student Model
 
@@ -272,7 +250,7 @@ http://localhost:8081
 
 ### REST API Learning Exercises
 
-The following endpoints are introduced throughout the REST API lessons. Availability depends on the current lesson and repository commit.
+The following authenticated routes require the STUDENT_READ permission. TEACHER and ADMIN receive it by default.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -284,7 +262,7 @@ The following endpoints are introduced throughout the REST API lessons. Availabi
 | GET | /api/departments/CSE/students/101 | Retrieve using multiple path variables |
 | GET | /api/departments/CSE/students?name=Arun | Combine path variables and query parameters |
 
-### Upcoming CRUD Endpoints
+### Student Write Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -292,42 +270,22 @@ The following endpoints are introduced throughout the REST API lessons. Availabi
 | PUT | /api/students/101 | Update student information |
 | PATCH | /api/students/101 | Partially update student information |
 | DELETE | /api/students/101 | Delete a student |
+| POST | /api/students/bulk | Create a batch atomically |
+| DELETE | /api/students/bulk?ids=101,102 | Delete matching students |
 
 ## API Request Examples
 
-### Retrieve All Students
+### Read student records
+
+Use a teacher or administrator account. curl prompts for the password.
 
 ```bash
-curl http://localhost:8081/api/students
+curl -u teacher http://localhost:8081/api/students
+curl -u teacher http://localhost:8081/api/students/101
+curl -u teacher "http://localhost:8081/api/students/search?department=CSE&minId=101&maxId=105"
 ```
 
-### Retrieve a Specific Student
-
-```bash
-curl http://localhost:8081/api/students/101
-```
-
-### Multiple Request Parameters
-
-```bash
-curl "http://localhost:8081/api/students/search?department=CSE&minId=101&maxId=105"
-```
-
-### Multiple Path Variables
-
-```bash
-curl http://localhost:8081/api/departments/CSE/students/101
-```
-
-### Create a Student
-
-The following example applies after implementing the POST endpoint.
-
-```bash
-curl -X POST http://localhost:8081/api/students \
--H "Content-Type: application/json" \
--d '{"id":106,"name":"Sanjay","department":"CSE","rollNumber":"CSE006"}'
-```
+For registration, protected writes, and linking an account to a student, see the [security lab](docs/security-lab.md).
 
 ## Important Spring Boot Annotations
 
@@ -402,7 +360,9 @@ Using Postman:
 6. Click Send.
 7. Verify the response body and status code.
 
-## Learning Roadmap
+## Classroom Lesson Checklist
+
+Use these checkboxes to track classroom coverage. The current implementation includes all four modules.
 
 ### Module 1 – Introduction to Spring Boot
 
@@ -472,7 +432,7 @@ Using Postman:
 - [ ] HTTP status code handling
 - [ ] End-to-end API testing
 
-## Planned Layered Architecture
+## Layered Architecture
 
 ```mermaid
 flowchart TD
@@ -585,14 +545,9 @@ The generated build artifacts will be available inside the `target/` directory.
 | 405 Method Not Allowed | Verify the HTTP request method |
 | 415 Unsupported Media Type | Verify the Content-Type header |
 
-## Current Limitations
+## Authentication and authorization
 
-- Student data is currently stored temporarily using Java Collections.
-- Data resets when the application restarts.
-- Database persistence is planned for the JPA and Hibernate module.
-- Authentication and authorization are not implemented.
-- Comprehensive server-side validation and automated testing are pending.
-- Dependency security warnings must be reviewed before production deployment.
+Registered users authenticate against PostgreSQL. Controllers enforce permissions, and the profile endpoints derive identity from the signed-in account. The academic record and application login are linked explicitly by an authorized account manager. See the [role matrix and endpoints](docs/security-lab.md#default-access).
 
 ## Security Guidelines
 
@@ -604,18 +559,10 @@ The generated build artifacts will be available inside the `target/` directory.
 
 ## Future Enhancements
 
-- PostgreSQL database integration
-- Spring Data JPA and Hibernate
-- Complete CRUD operations
-- DTOs and validation
-- Global exception handling
-- Pagination, sorting and filtering
-- Spring Security
-- JWT authentication
+- Pagination and sorting
 - Swagger / OpenAPI documentation
 - React frontend integration
-- Docker containerization
-- Cloud deployment
+- Containerization and deployment
 
 ## Official Documentation
 

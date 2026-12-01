@@ -1,72 +1,46 @@
 package com.example.demo.config;
 
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-
+import com.example.demo.security.AccountDetailsService;
+import com.example.demo.security.SessionAccountFilter;
+import jakarta.servlet.DispatcherType;
+import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
-
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 @Configuration
-@EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
-
-
-    // Configure endpoint security
     @Bean
-    public SecurityFilterChain securityFilterChain(
-        HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, AccountDetailsService accounts) throws Exception {
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var register = paths.matcher(HttpMethod.POST, "/api/auth/register");
+        var apiLogin = new BasicAuthenticationEntryPoint();
+        apiLogin.setRealmName("Student Management");
+        apiLogin.afterPropertiesSet();
 
-        http
-
-            // Exclude public registration from CSRF checks
-            // for our local REST API exercise
-            .csrf(csrf -> csrf
-                .ignoringRequestMatchers(
-                    "/api/auth/register"
-                )
-            )
-
-            // Configure authorization rules
+        return http
+            .csrf(csrf -> csrf.ignoringRequestMatchers(register))
             .authorizeHttpRequests(auth -> auth
-
-                // Public endpoints
-                .requestMatchers(
-                    "/",
-                    "/api/exception/divide"
-                ).permitAll()
-
-                // Public user registration
-                .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/auth/register"
-                ).permitAll()
-
-                // Protect remaining endpoints
-                .anyRequest().authenticated()
-            )
-
-            // Enable Basic Authentication
-            .httpBasic(Customizer.withDefaults())
-
-            // Enable browser login
-            .formLogin(Customizer.withDefaults());
-
-        return http.build();
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers("/", "/api/exception/divide").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                .requestMatchers(register).permitAll()
+                .anyRequest().authenticated())
+            .addFilterAfter(new SessionAccountFilter(accounts), SecurityContextHolderFilter.class)
+            .httpBasic(basic -> basic.authenticationEntryPoint(apiLogin))
+            .exceptionHandling(errors -> errors.defaultAuthenticationEntryPointFor(apiLogin, paths.matcher("/api/**")))
+            .formLogin(Customizer.withDefaults())
+            .build();
     }
 
-
-    // Configure BCrypt password hashing
     @Bean
-    public PasswordEncoder passwordEncoder() {
-
-        return new BCryptPasswordEncoder();
-    }
+    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
 }

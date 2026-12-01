@@ -1,99 +1,39 @@
 package com.example.demo.exception;
 
 import jakarta.persistence.EntityExistsException;
-
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    // 404 - Student Not Found
-    @ExceptionHandler(StudentNotFoundException.class)
-    public ResponseEntity<String> handleStudentNotFound(
-        StudentNotFoundException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.NOT_FOUND)
-            .body(exception.getMessage());
+    @ExceptionHandler(ProfileNotLinkedException.class)
+    public ProblemDetail profileNotLinked(ProfileNotLinkedException error) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+        problem.setTitle("Academic profile not linked");
+        problem.setProperty("code", "PROFILE_NOT_LINKED");
+        return problem;
     }
 
-    // 409 - Duplicate Student
-    @ExceptionHandler(DuplicateStudentException.class)
-    public ResponseEntity<String> handleDuplicateStudent(
-        DuplicateStudentException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.CONFLICT)
-            .body(exception.getMessage());
+    @ExceptionHandler({StudentNotFoundException.class, ResourceNotFoundException.class})
+    public ResponseEntity<String> notFound(RuntimeException error) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error.getMessage());
     }
-
-    // 400 - Invalid Student Details
-    @ExceptionHandler(InvalidStudentException.class)
-    public ResponseEntity<String> handleInvalidStudent(
-        InvalidStudentException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.BAD_REQUEST)
-            .body(exception.getMessage());
+    @ExceptionHandler({DuplicateStudentException.class, DuplicateUserException.class, ConflictException.class})
+    public ResponseEntity<String> conflict(RuntimeException error) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error.getMessage());
     }
-
-    // Database Constraint Violations
-    @ExceptionHandler({
-        DataIntegrityViolationException.class,
-        EntityExistsException.class
-    })
-    public ResponseEntity<String> handleDatabaseError(
-        RuntimeException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.CONFLICT)
-            .body(
-                "Student data conflicts with database constraints"
-            );
+    @ExceptionHandler({InvalidStudentException.class, InvalidUserException.class, InvalidOperationException.class})
+    public ResponseEntity<String> invalid(RuntimeException error) {
+        return ResponseEntity.badRequest().body(error.getMessage());
     }
-
-    // Existing Spring HTTP Exceptions
+    @ExceptionHandler({DataIntegrityViolationException.class, EntityExistsException.class})
+    public ResponseEntity<String> constraintConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body("Data conflicts with a database constraint");
+    }
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<String> handleResponseStatus(
-        ResponseStatusException exception) {
-
-        return ResponseEntity
-            .status(exception.getStatusCode())
-            .body(exception.getReason());
-    }
-
-    // 400 - Handles invalid operations, such as division by zero
-    @ExceptionHandler(InvalidOperationException.class)
-    public ResponseEntity<String> handleInvalidOperation(
-        InvalidOperationException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.BAD_REQUEST)
-            .body(exception.getMessage());
-    }
-
-    // 409 - Handles duplicate username or email
-    @ExceptionHandler(DuplicateUserException.class)
-    public ResponseEntity<String> handleDuplicateUser(
-        DuplicateUserException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.CONFLICT)
-            .body(exception.getMessage());
-    }
-
-    // 400 - Handles invalid user registration details
-    @ExceptionHandler(InvalidUserException.class)
-    public ResponseEntity<String> handleInvalidUser(
-        InvalidUserException exception) {
-
-        return ResponseEntity
-            .status(HttpStatus.BAD_REQUEST)
-            .body(exception.getMessage());
+    public ResponseEntity<String> responseStatus(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).body(error.getReason());
     }
 }
