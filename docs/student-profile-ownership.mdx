@@ -1,0 +1,927 @@
+# Who owns this student profile?
+
+An administrator creates academic record **101** for Arun. Later, Arun registers and PostgreSQL assigns the login account ID **7**. Registration proves that the account was created. The administrator still needs to verify which academic record belongs to its owner. Once verified, the administrator writes **7** into the `user_id` column of student **101**. Signing in as that account now returns student **101** at `GET /api/profile`.
+
+By the end of this lab you can explain where the link lives, enforce one account per student under concurrent requests, and show why changing a URL parameter cannot select a classmate’s profile.
+
+## Read the database model
+
+```mermaid
+erDiagram
+    STUDENTS o|--o| USERS : "links to"
+    USERS ||--o{ USER_ROLES : has
+    ROLES ||--o{ USER_ROLES : grants
+    ROLES ||--o{ ROLE_PERMISSIONS : includes
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : defines
+    STUDENTS {
+        integer id PK
+        string name
+        string department
+        string roll_number UK
+        bigint user_id FK,UK
+    }
+    USERS {
+        bigint id PK
+        string username UK
+        string email UK
+        string password
+        boolean enabled
+        timestamp created_at
+        timestamp updated_at
+    }
+    ROLES {
+        bigint id PK
+        string name UK
+        string description
+    }
+    PERMISSIONS {
+        bigint id PK
+        string name UK
+        string description
+    }
+    USER_ROLES {
+        bigint user_id PK,FK
+        bigint role_id PK,FK
+    }
+    ROLE_PERMISSIONS {
+        bigint role_id PK,FK
+        bigint permission_id PK,FK
+    }
+```
+
+A **primary key** identifies one row in its own table. A **foreign key** stores a reference to a row in another table. Here `students.id` and `users.id` are independent. PostgreSQL checks that every non-null `students.user_id` names an existing user. The unique constraint allows each account to appear on at most one student. The nullable column lets many academic records wait for an account.
+
+The two join tables represent many-to-many relationships. An account can have several roles, and each role can grant several permissions. Each pair of foreign keys forms a composite primary key, so the same grant cannot be stored twice.
+
+## Map the owning side in JPA
+
+```java
+@OneToOne(fetch = FetchType.LAZY, optional = true)
+@JoinColumn(name = "user_id", nullable = true, unique = true)
+private User user;
+```
+
+`Student` is the **owning side** because its table holds the foreign key. Inside a transaction, calling `student.setUser(account)` on a managed entity makes Hibernate update that column. `optional` describes the Java association, and `nullable` and `unique` describe the column. The PostgreSQL migration installs the actual constraints in the database.
+
+The association is unidirectional. A student has a `User` field. To navigate from an account to an academic record, the application uses a repository query. A future bidirectional model could add an **inverse side** to `User` using `@OneToOne(mappedBy = "user")`. Both sides would then need to remain consistent in memory.
+
+`FetchType.LAZY` asks the provider to defer reading the account until code needs it. Jakarta Persistence treats lazy fetching as a hint. Mapping inside the service transaction works with `spring.jpa.open-in-view=false`. Neither cascade removal nor orphan removal is configured. A student deletion therefore leaves the account available for login. The foreign key uses `ON DELETE SET NULL` for deletion in the opposite direction.
+
+## Read nested repository methods
+
+| Repository method | Which rows it selects |
+|---|---|
+| `findByUser_Id(Long userId)` | The student whose account has this user primary key |
+| `findByUser_Username(String username)` | The student attached to the canonical username supplied by Spring Security |
+| `existsByUser_Id(Long userId)` | Whether any academic record already uses this account |
+| `findByUserIsNull()` | All academic records awaiting a link |
+| `findEligibleUnlinkedStudents()` on UserRepository | Enabled STUDENT accounts for which no academic row references the user |
+
+In `findByUser_Username`, the underscore explicitly marks the traversal from `Student.user` to `User.username`. The candidate query uses a role join and a correlated `NOT EXISTS`. It projects only the account ID, username and email needed by the administrator.
+
+## Follow the ownership check
+
+1. Spring Security authenticates the credentials and sets the principal. The MVC controller obtains that principal from the security context.
+2. `GET /api/profile` checks `PROFILE_READ`, then passes only `principal.getName()` into the service. The service resolves the linked student with `findByUser_Username` and verifies the STUDENT membership. The response contains the academic DTO.
+3. An unlinked account receives HTTP 404 with the stable code `PROFILE_NOT_LINKED`. Account details remain available at `GET /api/profile/account`. `GET /api/profile/student` is an alias for the academic profile.
+4. The student JSON contract contains `id`, `name`, `department`, and `rollNumber`. Both request and response DTOs omit the User association. This prevents a student write from binding an account and keeps passwords, emails and persistence proxies out of academic JSON.
+5. Directory and bulk endpoints have separate permissions. A student can read their own profile. An additional TEACHER or ADMIN role permits directory operations only when the relevant academic permission is granted. A custom reader grant alone cannot widen a student's access to classmates.
+
+Steps 1–2 implement **object-level authorization**. Authentication establishes who is calling, and the relationship selects which row they own. Even an authenticated student who knows a classmate’s academic ID cannot use that ID to select a profile.
+
+## Link and unlink under concurrent requests
+
+The controller delegates all relationship writes to `StudentAccountService`. Linking requires ADMIN plus `STUDENT_ACCOUNT_LINK`. Unlinking requires ADMIN plus `STUDENT_ACCOUNT_UNLINK`. The grant checks are on the service, so they also cover the earlier user-oriented API paths.
+
+The transaction locks the user first, then the student. Two requests targeting the same user serialize on the first lock. Two users competing for the same student serialize on the student lock. The second transaction sees the committed mapping. An identical pair returns 204 again. A different pair returns 409. The database foreign key and unique constraint also apply to SQL clients.
+
+| Lifecycle event | Result |
+|---|---|
+| Create an academic record | Keep its supplied academic ID and leave `user_id` null. |
+| Register | Validate input, hash the password with BCrypt, assign STUDENT and enable sign-in. The user can read their account while awaiting verification. |
+| Link | The administrator verifies identity, selects both IDs and links an enabled STUDENT account to an unlinked academic record. The application never infers identity from a name. |
+| Unlink | Clear `students.user_id`. Both records survive. A repeated unlink on an existing student returns 204. A missing student returns 404. |
+| Disable | Deny authentication and retain any existing link. Re-enabling restores access to the same record. Repeating an existing link changes neither the link nor the disabled status. |
+| Change roles | Additional roles may be assigned. Removing STUDENT from a linked account returns 409 until the administrator unlinks it. |
+| Delete an academic record | Remove the academic row. The account survives, and its academic profile becomes unlinked. |
+| Delete a user account | The administrative API supports disablement. If a database owner deletes the account, PostgreSQL clears the academic link and removes its role memberships. |
+
+## Postman lab
+
+Use a classroom test database, an administrator account, and two academic records created for this exercise. Set the Postman variable `base` to `http://localhost:8081`. Keep separate requests or collections for the administrator and each student. Use Basic Auth for each identity and avoid retaining a browser form-login session in the same cookie jar.
+
+1. **Prepare CSRF for protected writes.** Send `GET {{base}}/api/auth/csrf` and keep the returned session cookie in Postman. Save the values with this post-response script. Add a header named `{{csrfHeader}}` with value `{{csrfToken}}` on each protected write.
+
+   ```javascript
+   const csrf = pm.response.json();
+   pm.environment.set("csrfHeader", csrf.headerName);
+   pm.environment.set("csrfToken", csrf.token);
+   ```
+
+2. **Create two academic records.** As an administrator, `POST /api/students` with JSON such as `{"id":101,"name":"Arun","department":"CSE","rollNumber":"LAB101"}`. Use an available ID and roll number for the second record. Store the two IDs as `academicA` and `academicB`.
+3. **Register two accounts.** Use public `POST /api/auth/register` with `{"username":"arun_lab","email":"arun@example.test","password":"ClassroomDemo482!"}`. Repeat with another username and email. Store the returned account IDs as `userA` and `userB`. Signing in as A and calling `GET /api/profile` now returns 404 and `PROFILE_NOT_LINKED`.
+4. **Review candidates.** As the administrator, call `GET /api/admin/students/unlinked` and `GET /api/admin/users/unlinked`. Verify the identity from your enrollment records. The second response lists enabled STUDENT accounts. Similar names alone do not establish ownership.
+5. **Link and retry.** Send `PUT /api/admin/students/{{academicA}}/link-user/{{userA}}` with an empty body, twice. Both responses should be 204. Link B to its own record. Either attempt to cross the pairs now returns 409. A missing user or student returns 404. An unlinked but disabled or teacher-only account returns 409.
+6. **Prove ownership.** Sign in as A. `GET /api/profile?userId={{userB}}&studentId={{academicB}}` still returns A’s academic ID. `GET /api/students/{{academicB}}` and both admin candidate lists return 403 for A. Sign in as B and verify its profile returns B’s academic ID. Use this post-response script on A’s profile request.
+
+   ```javascript
+   pm.test("Only A's academic record is returned", () => {
+     pm.response.to.have.status(200);
+     const student = pm.response.json();
+     pm.expect(student.id).to.equal(Number(pm.environment.get("academicA")));
+     pm.expect(student).not.to.have.property("user");
+     pm.expect(student).not.to.have.property("password");
+   });
+   ```
+
+7. **Verify the lifecycle.** As administrator, try removing STUDENT from A with `PUT /api/users/{{userA}}/roles` and `{"roles":["TEACHER"]}`. Expect 409. Disable A with `PUT /api/users/{{userA}}/enabled` and `{"enabled":false}`. A now receives 401. Re-enable A and verify the same profile. Unlink with `DELETE /api/admin/students/{{academicA}}/link-user` twice. Both responses should be 204. A is still able to sign in, and its academic profile again returns 404.
+
+## Complete Java implementation
+
+The source listings below are the working classes used by the application. Start with the mapping service and the two controllers, then follow the repository queries, entities and DTOs. The [PostgreSQL migration](../db/migrations/001_student_accounts.sql) defines the database constraints. The [permission migration](../db/migrations/002_mapping_permissions.sql) adds the two administrator grants.
+
+<details>
+<summary>Mapping transactions and administrator guard</summary>
+
+#### StudentAccountService.java
+
+[Open the source file](../src/main/java/com/example/demo/service/StudentAccountService.java)
+
+```java
+package com.example.demo.service;
+
+import com.example.demo.dto.response.AccountCandidate;
+import com.example.demo.dto.response.StudentResponse;
+import com.example.demo.exception.ConflictException;
+import com.example.demo.exception.ResourceNotFoundException;
+import com.example.demo.exception.StudentNotFoundException;
+import com.example.demo.mapper.StudentMapper;
+import com.example.demo.model.Student;
+import com.example.demo.model.User;
+import com.example.demo.repository.StudentRepository;
+import com.example.demo.repository.UserRepository;
+import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class StudentAccountService {
+    private final StudentRepository students;
+    private final UserRepository users;
+
+    public StudentAccountService(StudentRepository students, UserRepository users) {
+        this.students = students;
+        this.users = users;
+    }
+
+    @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_LINK')")
+    public List<StudentResponse> unlinkedStudents() {
+        return students.findByUserIsNull().stream().map(StudentMapper::toResponse).toList();
+    }
+
+    @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_LINK')")
+    public List<AccountCandidate> unlinkedUsers() {
+        return users.findEligibleUnlinkedStudents();
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_LINK')")
+    public void link(Integer studentId, Long userId) {
+        // All operations that need both locks take the account lock first.
+        User account = lockedUser(userId);
+        Student student = lockedStudent(studentId);
+        if (student.getUser() != null) {
+            if (student.getUser().getId().equals(userId)) {
+                return;
+            }
+            throw new ConflictException("Unlink the existing account from this student before reassignment");
+        }
+        if (!account.isEnabled() || account.getRoles().stream().noneMatch(role -> role.getName().equals("STUDENT"))) {
+            throw new ConflictException("Linking requires an enabled account with the STUDENT role");
+        }
+        if (students.existsByUser_Id(userId)) {
+            throw new ConflictException("This account is already linked to another academic record");
+        }
+        student.setUser(account);
+        students.flush();
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_UNLINK')")
+    public void unlink(Integer studentId) {
+        lockedStudent(studentId).setUser(null);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_UNLINK')")
+    public void unlinkByUser(Long userId) {
+        lockedUser(userId);
+        students.unlinkUser(userId);
+    }
+
+    private User lockedUser(Long id) {
+        return users.lockById(id).orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    }
+
+    private Student lockedStudent(Integer id) {
+        return students.lockById(id).orElseThrow(() -> new StudentNotFoundException("Student not found"));
+    }
+}
+```
+
+#### StudentAccountController.java
+
+[Open the source file](../src/main/java/com/example/demo/controller/StudentAccountController.java)
+
+```java
+package com.example.demo.controller;
+
+import com.example.demo.dto.response.AccountCandidate;
+import com.example.demo.dto.response.StudentResponse;
+import com.example.demo.service.StudentAccountService;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class StudentAccountController {
+    private final StudentAccountService mapping;
+
+    public StudentAccountController(StudentAccountService mapping) {
+        this.mapping = mapping;
+    }
+
+    @GetMapping("/admin/students/unlinked")
+    public List<StudentResponse> unlinkedStudents() {
+        return mapping.unlinkedStudents();
+    }
+
+    @GetMapping("/admin/users/unlinked")
+    public List<AccountCandidate> unlinkedUsers() {
+        return mapping.unlinkedUsers();
+    }
+
+    @PutMapping({"/admin/students/{studentId}/link-user/{userId}", "/users/{userId}/student/{studentId}"})
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void link(@PathVariable Integer studentId, @PathVariable Long userId) {
+        mapping.link(studentId, userId);
+    }
+
+    @DeleteMapping("/admin/students/{studentId}/link-user")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unlink(@PathVariable Integer studentId) {
+        mapping.unlink(studentId);
+    }
+
+    @DeleteMapping("/users/{userId}/student")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unlinkByUser(@PathVariable Long userId) {
+        mapping.unlinkByUser(userId);
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>Profile HTTP contract and account lifecycle</summary>
+
+#### ProfileController.java
+
+[Open the source file](../src/main/java/com/example/demo/controller/ProfileController.java)
+
+```java
+package com.example.demo.controller;
+
+import com.example.demo.dto.request.EmailRequest;
+import com.example.demo.dto.response.*;
+import com.example.demo.service.UserService;
+import java.security.Principal;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/profile")
+public class ProfileController {
+    private final UserService users;
+
+    public ProfileController(UserService users) { this.users = users; }
+
+    @GetMapping("/account")
+    @PreAuthorize("hasAuthority('perm:PROFILE_READ')")
+    public UserResponse profile(Principal principal) { return users.ownProfile(principal.getName()); }
+
+    @GetMapping({"", "/student"})
+    @PreAuthorize("hasAuthority('perm:PROFILE_READ')")
+    public StudentResponse academicRecord(Principal principal) { return users.ownStudent(principal.getName()); }
+
+    @PatchMapping
+    @PreAuthorize("hasAuthority('perm:PROFILE_UPDATE')")
+    public UserResponse update(Principal principal, @RequestBody EmailRequest request) {
+        return users.updateOwnEmail(principal.getName(), request.email());
+    }
+}
+```
+
+#### UserService.java
+
+[Open the source file](../src/main/java/com/example/demo/service/UserService.java)
+
+```java
+package com.example.demo.service;
+
+import com.example.demo.dto.request.RegisterRequest;
+import com.example.demo.dto.response.*;
+import com.example.demo.exception.*;
+import com.example.demo.mapper.*;
+import com.example.demo.model.*;
+import com.example.demo.repository.*;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+@Service
+@Transactional(readOnly = true)
+public class UserService {
+    private final UserRepository users;
+    private final RoleRepository roles;
+    private final StudentRepository students;
+    private final PasswordEncoder passwords;
+
+    public UserService(UserRepository users, RoleRepository roles, StudentRepository students, PasswordEncoder passwords) {
+        this.users = users;
+        this.roles = roles;
+        this.students = students;
+        this.passwords = passwords;
+    }
+
+    @Transactional
+    public UserResponse registerUser(RegisterRequest request) {
+        String username = normalize(request.username());
+        if (username.length() < 3 || username.length() > 50 || username.contains(":") || username.chars().anyMatch(Character::isISOControl))
+            throw new InvalidUserException("Username must contain 3 to 50 characters without colons or control characters");
+        String email = validatedEmail(request.email());
+        String password = request.password();
+        if (password == null || password.isBlank() || password.length() < 8
+            || password.getBytes(StandardCharsets.UTF_8).length > 72)
+            throw new InvalidUserException("Password must contain at least 8 characters and at most 72 UTF-8 bytes");
+        if (users.existsByUsernameIgnoreCase(username) || users.existsByEmailIgnoreCase(email))
+            throw new DuplicateUserException("Username or email is already in use");
+        Role studentRole = role("STUDENT");
+        User account = new User(username, email, passwords.encode(password), studentRole);
+        return AccountMapper.toResponse(users.saveAndFlush(account));
+    }
+
+    public List<UserResponse> list() { return users.findAll().stream().map(AccountMapper::toResponse).toList(); }
+    public UserResponse get(Long id) {
+        return AccountMapper.toResponse(users.findById(id).orElseThrow(this::missingUser));
+    }
+    public UserResponse ownProfile(String username) { return AccountMapper.toResponse(account(username)); }
+    public StudentResponse ownStudent(String username) {
+        return StudentMapper.toResponse(students.findByUser_Username(username)
+            .filter(student -> student.getUser().getRoles().stream().anyMatch(role -> role.getName().equals("STUDENT")))
+            .orElseThrow(ProfileNotLinkedException::new));
+    }
+    @Transactional
+    public UserResponse updateOwnEmail(String username, String email) {
+        User user = users.lockByUsername(username).orElseThrow(this::missingUser);
+        return updateEmail(user, email);
+    }
+    @Transactional
+    public UserResponse updateEmail(Long id, String input) {
+        return updateEmail(locked(id), input);
+    }
+
+    private UserResponse updateEmail(User user, String input) {
+        String email = validatedEmail(input);
+        if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmailIgnoreCase(email))
+            throw new DuplicateUserException("Email is already in use");
+        user.setEmail(email);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
+
+    @Transactional
+    public UserResponse assignRoles(Long id, Set<String> names) {
+        if (names == null || names.isEmpty()) throw new InvalidUserException("Select at least one role");
+        lockAdminMembership();
+        User user = locked(id);
+        Set<Role> selection = new HashSet<>();
+        for (String name : names) selection.add(role(name));
+        if (!names.contains("ADMIN")) protectLastAdmin(user);
+        if (!names.contains("STUDENT") && students.existsByUser_Id(id)) {
+            throw new ConflictException("Unlink the academic record before removing the STUDENT role");
+        }
+        user.replaceRoles(selection);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
+
+    @Transactional
+    public UserResponse setEnabled(Long id, Boolean enabled) {
+        if (enabled == null) throw new InvalidUserException("enabled is required");
+        lockAdminMembership();
+        User user = locked(id);
+        if (!enabled) protectLastAdmin(user);
+        user.setEnabled(enabled);
+        return AccountMapper.toResponse(users.saveAndFlush(user));
+    }
+
+    private User account(String username) {
+        return users.findByUsernameIgnoreCase(username).orElseThrow(this::missingUser);
+    }
+    private User locked(Long id) { return users.lockById(id).orElseThrow(this::missingUser); }
+    private ResourceNotFoundException missingUser() { return new ResourceNotFoundException("User not found"); }
+    private Role role(String name) {
+        return roles.findByName(name).orElseThrow(() -> new InvalidUserException("Unknown role"));
+    }
+    private void lockAdminMembership() {
+        // Serialize changes affecting the last enabled administrator across all instances.
+        roles.lockByName("ADMIN").orElseThrow();
+    }
+    private void protectLastAdmin(User user) {
+        if (user.isEnabled() && user.getRoles().stream().anyMatch(r -> r.getName().equals("ADMIN"))
+            && !users.existsByIdNotAndEnabledTrueAndRoles_Name(user.getId(), "ADMIN"))
+            throw new ConflictException("At least one enabled administrator is required");
+    }
+    private static String normalize(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+    private static String validatedEmail(String value) {
+        String email = normalize(value);
+        if (email.length() > 254 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))
+            throw new InvalidUserException("Invalid email address");
+        return email;
+    }
+}
+```
+
+#### ProfileNotLinkedException.java
+
+[Open the source file](../src/main/java/com/example/demo/exception/ProfileNotLinkedException.java)
+
+```java
+package com.example.demo.exception;
+
+public class ProfileNotLinkedException extends RuntimeException {
+    public ProfileNotLinkedException() {
+        super("No eligible academic profile is linked to this account. Contact an administrator to verify your identity.");
+    }
+}
+```
+
+#### GlobalExceptionHandler.java
+
+[Open the source file](../src/main/java/com/example/demo/exception/GlobalExceptionHandler.java)
+
+```java
+package com.example.demo.exception;
+
+import jakarta.persistence.EntityExistsException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+    @ExceptionHandler(ProfileNotLinkedException.class)
+    public ProblemDetail profileNotLinked(ProfileNotLinkedException error) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());
+        problem.setTitle("Academic profile not linked");
+        problem.setProperty("code", "PROFILE_NOT_LINKED");
+        return problem;
+    }
+
+    @ExceptionHandler({StudentNotFoundException.class, ResourceNotFoundException.class})
+    public ResponseEntity<String> notFound(RuntimeException error) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error.getMessage());
+    }
+    @ExceptionHandler({DuplicateStudentException.class, DuplicateUserException.class, ConflictException.class})
+    public ResponseEntity<String> conflict(RuntimeException error) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error.getMessage());
+    }
+    @ExceptionHandler({InvalidStudentException.class, InvalidUserException.class, InvalidOperationException.class})
+    public ResponseEntity<String> invalid(RuntimeException error) {
+        return ResponseEntity.badRequest().body(error.getMessage());
+    }
+    @ExceptionHandler({DataIntegrityViolationException.class, EntityExistsException.class})
+    public ResponseEntity<String> constraintConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body("Data conflicts with a database constraint");
+    }
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<String> responseStatus(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).body(error.getReason());
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>Queries and response projections</summary>
+
+#### StudentRepository.java
+
+[Open the source file](../src/main/java/com/example/demo/repository/StudentRepository.java)
+
+```java
+package com.example.demo.repository;
+
+import com.example.demo.model.Student;
+import org.springframework.data.jpa.repository.*;
+import jakarta.persistence.LockModeType;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface StudentRepository
+    extends JpaRepository<Student, Integer> {
+
+    Optional<Student> findByUser_Id(Long userId);
+
+    Optional<Student> findByUser_Username(String username);
+    boolean existsByUser_Id(Long userId);
+    List<Student> findByUserIsNull();
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Student s set s.user = null where s.user.id = :userId")
+    void unlinkUser(Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Student s where s.id = :id")
+    Optional<Student> lockById(Integer id);
+
+    // Filter students by department
+    List<Student> findByDepartmentIgnoreCase(
+        String department);
+
+    // Filter by department and ID range
+    List<Student> findByDepartmentIgnoreCaseAndIdBetween(
+        String department, Integer minId, Integer maxId);
+
+    // Find student by department and ID
+    Optional<Student> findByDepartmentIgnoreCaseAndId(
+        String department, Integer id);
+
+    // Find students by department and name
+    List<Student> findByDepartmentIgnoreCaseAndNameIgnoreCase(
+        String department, String name);
+
+    // Check duplicate roll number
+    boolean existsByRollNumberIgnoreCase(
+        String rollNumber);
+
+    // Check duplicate roll number excluding current student
+    boolean existsByRollNumberIgnoreCaseAndIdNot(
+        String rollNumber, Integer id);
+}
+```
+
+#### UserRepository.java
+
+[Open the source file](../src/main/java/com/example/demo/repository/UserRepository.java)
+
+```java
+package com.example.demo.repository;
+
+import com.example.demo.model.User;
+import com.example.demo.dto.response.AccountCandidate;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.*;
+import java.util.List;
+import java.util.Optional;
+
+public interface UserRepository extends JpaRepository<User, Long> {
+    @Override
+    @EntityGraph(attributePaths = "roles")
+    List<User> findAll();
+
+    @EntityGraph(attributePaths = {"roles", "roles.permissions"})
+    Optional<User> findByUsernameIgnoreCase(String username);
+    @Query("""
+        select new com.example.demo.dto.response.AccountCandidate(u.id, u.username, u.email)
+        from User u join u.roles r
+        where u.enabled = true and r.name = 'STUDENT'
+          and not exists (select s.id from Student s where s.user = u)
+        order by u.username, u.id
+        """)
+    List<AccountCandidate> findEligibleUnlinkedStudents();
+
+    boolean existsByUsernameIgnoreCase(String username);
+    boolean existsByEmailIgnoreCase(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> lockById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where upper(u.username) = upper(:username)")
+    Optional<User> lockByUsername(String username);
+
+    boolean existsByIdNotAndEnabledTrueAndRoles_Name(Long id, String roleName);
+}
+```
+
+#### AccountCandidate.java
+
+[Open the source file](../src/main/java/com/example/demo/dto/response/AccountCandidate.java)
+
+```java
+package com.example.demo.dto.response;
+
+public record AccountCandidate(Long id, String username, String email) {}
+```
+
+#### StudentMapper.java
+
+[Open the source file](../src/main/java/com/example/demo/mapper/StudentMapper.java)
+
+```java
+package com.example.demo.mapper;
+
+import com.example.demo.dto.response.StudentResponse;
+import com.example.demo.model.Student;
+
+public final class StudentMapper {
+    private StudentMapper() {}
+    public static StudentResponse toResponse(Student student) {
+        return new StudentResponse(student.getId(), student.getName(), student.getDepartment(), student.getRollNumber());
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>Entities and DTO boundaries</summary>
+
+#### Student.java
+
+[Open the source file](../src/main/java/com/example/demo/model/Student.java)
+
+```java
+package com.example.demo.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "students")
+public class Student {
+    @Id
+    private Integer id;
+    @Column(nullable = false)
+    private String name;
+    @Column(nullable = false)
+    private String department;
+    @Column(
+        name = "roll_number",
+        nullable = false,
+        unique = true
+    )
+    private String rollNumber;
+
+    @OneToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "user_id", nullable = true, unique = true)
+    private User user;
+
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
+
+    public Student() {
+    }
+    public Student(Integer id, String name,
+                   String department, String rollNumber) {
+        this.id = id;
+        this.name = name;
+        this.department = department;
+        this.rollNumber = rollNumber;
+    }
+    public Integer getId() {
+        return id;
+    }
+    public void setId(Integer id) {
+        this.id = id;
+    }
+    public String getName() {
+        return name;
+    }
+    public void setName(String name) {
+        this.name = name;
+    }
+    public String getDepartment() {
+        return department;
+    }
+    public void setDepartment(String department) {
+        this.department = department;
+    }
+    public String getRollNumber() {
+        return rollNumber;
+    }
+    public void setRollNumber(String rollNumber) {
+        this.rollNumber = rollNumber;
+    }
+}
+```
+
+#### User.java
+
+[Open the source file](../src/main/java/com/example/demo/model/User.java)
+
+```java
+package com.example.demo.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "users")
+public class User {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false, unique = true, updatable = false)
+    private String username;
+    @Column(nullable = false, unique = true)
+    private String email;
+    @JsonIgnore
+    @Column(nullable = false)
+    private String password;
+    @Column(nullable = false)
+    private boolean enabled = true;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "user_roles",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "role_id"))
+    private Set<Role> roles = new HashSet<>();
+
+    protected User() {}
+    public User(String username, String email, String passwordHash, Role role) {
+        this.username = username;
+        this.email = email;
+        this.password = passwordHash;
+        roles.add(role);
+    }
+
+    @PrePersist
+    private void onCreate() {
+        createdAt = Instant.now();
+        updatedAt = createdAt;
+    }
+    @PreUpdate
+    private void onUpdate() { updatedAt = Instant.now(); }
+
+    public Long getId() { return id; }
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public String getPassword() { return password; }
+    public boolean isEnabled() { return enabled; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Set<Role> getRoles() { return Set.copyOf(roles); }
+    public void setEmail(String email) { this.email = email; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public void replaceRoles(Set<Role> selection) {
+        roles.clear();
+        roles.addAll(selection);
+        updatedAt = Instant.now();
+    }
+}
+```
+
+#### StudentRequest.java
+
+[Open the source file](../src/main/java/com/example/demo/dto/request/StudentRequest.java)
+
+```java
+package com.example.demo.dto.request;
+
+public record StudentRequest(Integer id, String name, String department, String rollNumber) {}
+```
+
+#### RegisterRequest.java
+
+[Open the source file](../src/main/java/com/example/demo/dto/request/RegisterRequest.java)
+
+```java
+package com.example.demo.dto.request;
+
+public record RegisterRequest(String username, String email, String password) {
+    @Override
+    public String toString() { return "RegisterRequest[credentials redacted]"; }
+}
+```
+
+#### StudentResponse.java
+
+[Open the source file](../src/main/java/com/example/demo/dto/response/StudentResponse.java)
+
+```java
+package com.example.demo.dto.response;
+
+public record StudentResponse(Integer id, String name, String department, String rollNumber) {}
+```
+
+</details>
+
+<details>
+<summary>Directory authorization and Spring Security principal</summary>
+
+#### AcademicAccess.java
+
+[Open the source file](../src/main/java/com/example/demo/security/AcademicAccess.java)
+
+```java
+package com.example.demo.security;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Component;
+
+@Component("academicAccess")
+public class AcademicAccess {
+    public boolean allows(Authentication caller, String permission) {
+        var authorities = caller.getAuthorities();
+        boolean staff = authorities.stream().anyMatch(a ->
+            a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_TEACHER"));
+        boolean student = authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_STUDENT"));
+        boolean granted = authorities.stream().anyMatch(a -> a.getAuthority().equals("perm:" + permission));
+        return granted && (staff || !student);
+    }
+}
+```
+
+#### AccountDetailsService.java
+
+[Open the source file](../src/main/java/com/example/demo/security/AccountDetailsService.java)
+
+```java
+package com.example.demo.security;
+
+import com.example.demo.model.Role;
+import com.example.demo.model.User;
+import com.example.demo.repository.UserRepository;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.HashSet;
+import java.util.Set;
+
+@Service
+public class AccountDetailsService implements UserDetailsService {
+    private final UserRepository users;
+
+    public AccountDetailsService(UserRepository users) { this.users = users; }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserDetails loadUserByUsername(String username) {
+        User account = users.findByUsernameIgnoreCase(username.trim())
+            .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
+        Set<SimpleGrantedAuthority> authorities = new HashSet<>();
+        for (Role role : account.getRoles()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_" + role.getName()));
+            role.getPermissions().forEach(permission ->
+                authorities.add(new SimpleGrantedAuthority("perm:" + permission.getName())));
+        }
+        return org.springframework.security.core.userdetails.User.withUsername(account.getUsername())
+            .password(account.getPassword()).disabled(!account.isEnabled()).authorities(authorities).build();
+    }
+}
+```
+
+</details>
+
+## Verify with PostgreSQL and Maven
+
+Run `./mvnw test` for the API and concurrency suite. It uses separate database transactions per request. Race tests exercise two accounts competing for one student, two students competing for one account, and two identical requests. All 13 academic CRUD and search routes remain covered.
+
+On a database that still has the original `users.role` column, run the following from the repository root. This rehearsal copies the existing rows into the connection’s temporary schema, applies the migration SQL there, compares student data, credentials and memberships, and rolls back. The output contains counts and a fingerprint of the academic rows.
+
+```sh
+psql -X -h localhost -U student_app -d student_management -f src/test/postgresql/rehearse-legacy-ownership.sql
+```
+
+To run the same HTTP and concurrent mapping tests against the actual PostgreSQL server, use the runner below with Java 21, Maven wrapper, Bash and psql. It prompts for the database password, creates a uniquely named test schema, migrates that schema, runs the application tests with PostgreSQL JDBC and Hibernate schema validation, and drops only the schema it created. Use a database account with permission to create a schema. `PGHOST`, `PGPORT`, `PGDATABASE`, and `PGUSER` override the local classroom defaults.
+
+```sh
+bash src/test/postgresql/run-ownership-api-tests.sh
+```
+
+The [migration fixture](../src/test/postgresql/migration.sql) also tests invalid foreign keys, duplicate ownership, both deletion directions and a repeated migration. For the persistent upgrade and application startup, follow the [setup guide](security-lab.md#running-the-lesson).
+
+## References
+
+- [Jakarta Persistence OneToOne](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/OneToOne.html)
+- [Spring Data JPA query methods and property expressions](https://docs.spring.io/spring-data/jpa/reference/repositories/query-methods-details.html)
+- [Spring Security method authorization](https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html)
