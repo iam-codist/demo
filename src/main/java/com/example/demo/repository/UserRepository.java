@@ -34,5 +34,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where upper(u.username) = upper(:username)")
     Optional<User> lockByUsername(String username);
 
+    boolean existsByEnabledTrueAndRoles_Name(String roleName);
     boolean existsByIdNotAndEnabledTrueAndRoles_Name(Long id, String roleName);
 }

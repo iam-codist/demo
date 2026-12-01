@@ -35,6 +35,10 @@ The upgrade keeps student IDs, names, departments and roll numbers. Each academi
 
 ## Sign in and create the first administrator
 
+For a local classroom database, add the `CLASSROOM_ADMIN_*` settings from `.env.example` to your ignored `.env`, provide a password, and set `CLASSROOM_ADMIN_SEED_ENABLED=true`. Start the application after running the database migrations. The seeder creates the first administrator with a BCrypt password or grants `ADMIN` to an enabled account whose username, email, and password match the configuration. It skips databases that already have an enabled admin.
+
+To bootstrap an administrator manually, follow these steps.
+
 1. Register with `POST /api/auth/register`, content type `application/json`, and a body containing `username`, `email`, and `password`. Registration returns HTTP 201 and the account ID. All public registrations start with the STUDENT role. Usernames and emails are trimmed and lowercased.
 2. Open `http://localhost:8081/login` for browser sign-in. API clients can use HTTP Basic. Use HTTPS when sending credentials outside localhost.
 3. For a new installation, sign in to the account you intend to administer and verify its ID and username at `GET /api/profile/account`. An existing ADMIN keeps access after migration.

@@ -29,6 +29,31 @@ public class UserService {
 
     @Transactional
     public UserResponse registerUser(RegisterRequest request) {
+        return AccountMapper.toResponse(createUser(request, role("STUDENT")));
+    }
+
+    @Transactional
+    public void seedFirstAdmin(RegisterRequest request) {
+        Role admin = roles.lockByName("ADMIN").orElseThrow();
+        if (users.existsByEnabledTrueAndRoles_Name("ADMIN")) return;
+
+        var existing = users.lockByUsername(normalize(request.username()));
+        if (existing.isEmpty()) {
+            createUser(request, admin);
+            return;
+        }
+
+        User account = existing.get();
+        if (!account.isEnabled() || !account.getEmail().equalsIgnoreCase(validatedEmail(request.email()))
+            || !passwords.matches(request.password(), account.getPassword())) {
+            throw new IllegalStateException("Classroom admin credentials do not match the existing account");
+        }
+        Set<Role> membership = new HashSet<>(account.getRoles());
+        membership.add(admin);
+        account.replaceRoles(membership);
+    }
+
+    private User createUser(RegisterRequest request, Role initialRole) {
         String username = normalize(request.username());
         if (username.length() < 3 || username.length() > 50 || username.contains(":") || username.chars().anyMatch(Character::isISOControl))
             throw new InvalidUserException("Username must contain 3 to 50 characters without colons or control characters");
@@ -39,9 +64,8 @@ public class UserService {
             throw new InvalidUserException("Password must contain at least 8 characters and at most 72 UTF-8 bytes");
         if (users.existsByUsernameIgnoreCase(username) || users.existsByEmailIgnoreCase(email))
             throw new DuplicateUserException("Username or email is already in use");
-        Role studentRole = role("STUDENT");
-        User account = new User(username, email, passwords.encode(password), studentRole);
-        return AccountMapper.toResponse(users.saveAndFlush(account));
+        User account = new User(username, email, passwords.encode(password), initialRole);
+        return users.saveAndFlush(account);
     }
 
     public List<UserResponse> list() { return users.findAll().stream().map(AccountMapper::toResponse).toList(); }

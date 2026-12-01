@@ -23,10 +23,12 @@ import javax.sql.DataSource;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
+    "demo.classroom-admin.enabled=false",
     "spring.datasource.url=jdbc:h2:mem:student_access;MODE=PostgreSQL",
     "spring.datasource.driver-class-name=org.h2.Driver", "spring.datasource.username=sa",
     "spring.datasource.password=", "spring.jpa.hibernate.ddl-auto=create-drop"
@@ -96,6 +98,24 @@ class DemoApplicationTests {
     Long account(String username) {
         return users.registerUser(new RegisterRequest(username, username + "@school.test", PASSWORD)).id();
     }
+
+    @Test
+    void classroomSeederBootstrapsOnceAndRejectsAnUnverifiedAccount() throws Exception {
+        sql.update("delete from user_roles where user_id = ?", adminId);
+        assertThatThrownBy(() -> users.seedFirstAdmin(
+            new RegisterRequest("student", "student@school.test", "WrongPassword123")))
+            .isInstanceOf(IllegalStateException.class);
+        assertThat(users.get(studentUserId).roles()).containsExactly("STUDENT");
+
+        var account = new RegisterRequest("classroom_admin", "classroom-admin@example.test", PASSWORD);
+        users.seedFirstAdmin(account);
+        Long id = users.ownProfile(account.username()).id();
+        users.seedFirstAdmin(account);
+        assertThat(users.ownProfile(account.username()).id()).isEqualTo(id);
+        assertThat(users.get(id).roles()).containsExactly("ADMIN");
+        mvc.perform(as(get("/api/users"), account.username())).andExpect(status().isOk());
+    }
+
     MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String username) {
         return request.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(
             (username + ":" + PASSWORD).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
