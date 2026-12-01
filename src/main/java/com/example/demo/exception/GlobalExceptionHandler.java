@@ -76,4 +76,24 @@ public class GlobalExceptionHandler {
             .status(HttpStatus.BAD_REQUEST)
             .body(exception.getMessage());
     }
+
+    // 409 - Handles duplicate username or email
+    @ExceptionHandler(DuplicateUserException.class)
+    public ResponseEntity<String> handleDuplicateUser(
+        DuplicateUserException exception) {
+
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(exception.getMessage());
+    }
+
+    // 400 - Handles invalid user registration details
+    @ExceptionHandler(InvalidUserException.class)
+    public ResponseEntity<String> handleInvalidUser(
+        InvalidUserException exception) {
+
+        return ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .body(exception.getMessage());
+    }
 }

@@ -6,4 +6,7 @@ public class DuplicateStudentException
     public DuplicateStudentException(String message) {
         super(message);
     }
+
+    public static class DuplicateUserException {
+    }
 }
