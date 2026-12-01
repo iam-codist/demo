@@ -154,7 +154,12 @@ class DemoApplicationTests {
         assertThat(hash).startsWith("$2").hasSize(60);
         mvc.perform(as(get("/api/profile/account"), "ARUN")).andExpect(status().isOk());
         mvc.perform(post("/api/auth/register").contentType("application/json").content(registration)).andExpect(status().isConflict());
-        mvc.perform(get("/api/students")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/students")).andExpect(status().isUnauthorized())
+            .andExpect(header().exists("WWW-Authenticate"));
+        mvc.perform(get("/api/profile/account").header("X-Requested-With", "XMLHttpRequest"))
+            .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("WWW-Authenticate"));
+        mvc.perform(get("/api/profile/account").accept("text/html"))
+            .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("WWW-Authenticate"));
         mvc.perform(as(get("/api/profile"), "unknown")).andExpect(status().isUnauthorized());
         mvc.perform(as(get("/api/users"), "student")).andExpect(status().isForbidden());
         mvc.perform(as(patch("/api/profile"), "student").contentType("application/json").content("{}"))
@@ -218,6 +223,27 @@ class DemoApplicationTests {
             .andExpect(jsonPath("$.roles.length()").value(2));
         mvc.perform(as(get("/api/students"), "student")).andExpect(status().isForbidden());
         write(post("/api/students"), "student", academic(101)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void cachedBasicCredentialsCannotRestoreABrowserSessionAfterLogout() throws Exception {
+        MockHttpSession session = login("admin");
+        mvc.perform(as(get("/api/profile/account"), "teacher")
+                .session(session).header("X-Requested-With", "XMLHttpRequest"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("admin"));
+
+        var csrf = mvc.perform(get("/api/auth/csrf").session(session))
+            .andExpect(status().isOk()).andReturn();
+        var token = json.readTree(csrf.getResponse().getContentAsString());
+        mvc.perform(post("/logout").session(session).header("X-Requested-With", "XMLHttpRequest")
+                .param(token.get("parameterName").asText(), token.get("token").asText()))
+            .andExpect(status().isNoContent());
+
+        mvc.perform(as(get("/api/profile/account"), "admin").header("X-Requested-With", "XMLHttpRequest"))
+            .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("WWW-Authenticate"));
+        mvc.perform(as(get("/api/profile/account"), "admin").accept("text/html"))
+            .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("WWW-Authenticate"));
+        mvc.perform(as(get("/api/profile/account"), "admin")).andExpect(status().isOk());
     }
 
     @Test
