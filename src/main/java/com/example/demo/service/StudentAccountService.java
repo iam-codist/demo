@@ -7,7 +7,9 @@ import com.example.demo.exception.ResourceNotFoundException;
 import com.example.demo.exception.StudentNotFoundException;
 import com.example.demo.mapper.StudentMapper;
 import com.example.demo.model.Student;
+import com.example.demo.model.StudentLinkRequest.Status;
 import com.example.demo.model.User;
+import com.example.demo.repository.StudentLinkRequestRepository;
 import com.example.demo.repository.StudentRepository;
 import com.example.demo.repository.UserRepository;
 import java.util.List;
@@ -20,10 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class StudentAccountService {
     private final StudentRepository students;
     private final UserRepository users;
+    private final StudentLinkRequestRepository requests;
 
-    public StudentAccountService(StudentRepository students, UserRepository users) {
+    public StudentAccountService(StudentRepository students, UserRepository users, StudentLinkRequestRepository requests) {
         this.students = students;
         this.users = users;
+        this.requests = requests;
     }
 
     @PreAuthorize("hasRole('ADMIN') and hasAuthority('perm:STUDENT_ACCOUNT_LINK')")
@@ -44,6 +48,7 @@ public class StudentAccountService {
         Student student = lockedStudent(studentId);
         if (student.getUser() != null) {
             if (student.getUser().getId().equals(userId)) {
+                resolvePendingRequest(userId, student.getRollNumber());
                 return;
             }
             throw new ConflictException("Unlink the existing account from this student before reassignment");
@@ -56,6 +61,14 @@ public class StudentAccountService {
         }
         student.setUser(account);
         students.flush();
+        resolvePendingRequest(userId, student.getRollNumber());
+    }
+
+    private void resolvePendingRequest(Long userId, String rollNumber) {
+        requests.findByUser_IdAndStatus(userId, Status.PENDING).ifPresent(request -> {
+            if (request.getRollNumber().equalsIgnoreCase(rollNumber)) request.approve();
+            else request.reject();
+        });
     }
 
     @Transactional

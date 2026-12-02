@@ -16,4 +16,9 @@ SELECT NOT EXISTS (SELECT FROM demo_schema_migrations WHERE version = 2) AS appl
     \ir migrations/002_mapping_permissions.sql
     INSERT INTO demo_schema_migrations (version) VALUES (2);
 \endif
+SELECT NOT EXISTS (SELECT FROM demo_schema_migrations WHERE version = 3) AS apply_v3 \gset
+\if :apply_v3
+    \ir migrations/003_student_link_requests.sql
+    INSERT INTO demo_schema_migrations (version) VALUES (3);
+\endif
 COMMIT;

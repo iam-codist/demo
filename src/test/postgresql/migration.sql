@@ -73,7 +73,7 @@ DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE name = 
 \ir ../../../db/migrate.sql
 DO $verify$
 BEGIN
-    IF (SELECT count(*) FROM demo_schema_migrations) <> 2 OR EXISTS (
+    IF (SELECT count(*) FROM demo_schema_migrations) <> 3 OR EXISTS (
         SELECT FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.name = 'TEACHER'
     ) THEN
         RAISE EXCEPTION 'A second migration run reapplied the access rules';

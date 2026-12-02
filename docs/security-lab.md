@@ -57,6 +57,12 @@ RETURNING user_id;
 
 A role change ends the user's existing browser session on its next authenticated request. Sign in again to use the new permissions. HTTP Basic reads the current account from the database. Disabling an account prevents both kinds of access. The API protects the last enabled administrator from demotion or disablement.
 
+## Review academic profile link requests
+
+An unlinked student can submit a roll number from **My academic profile**. The request stays pending until an administrator reviews it. In **Admin Dashboard → Link Requests**, verify the account owner and the matching academic record before selecting **Approve and link**. Declining lets the student submit a corrected request. After approval, **Check again** on the student page loads the linked record.
+
+This workflow requires migration 3 in `db/migrate.sql`. The review actions require the `ADMIN` role and `STUDENT_ACCOUNT_LINK` permission. The existing manual linking flow also resolves any pending request for the linked account.
+
 ## Default access
 
 | Role | Academic records | Own profile | Account and access administration |

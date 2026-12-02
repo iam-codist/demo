@@ -90,7 +90,7 @@ class DemoApplicationTests {
     void clearTestDatabase() {
         verifyTestSchema();
         // Each HTTP request opens and commits its own service transaction.
-        for (String table : List.of("students", "user_roles", "role_permissions", "users", "roles", "permissions")) {
+        for (String table : List.of("student_link_requests", "students", "user_roles", "role_permissions", "users", "roles", "permissions")) {
             sql.update("delete from " + table);
         }
     }
@@ -190,14 +190,63 @@ class DemoApplicationTests {
     }
 
     @Test
+    void studentsRequestTheirOwnProfileAndOnlyAnAdminCanApproveAMatchingRecord() throws Exception {
+        String submit = "/api/profile/link-requests";
+        String review = "/api/admin/student-link-requests";
+        write(post("/api/students"), "admin", academic(101)).andExpect(status().isCreated());
+        write(post("/api/students"), "admin", academic(102)).andExpect(status().isCreated());
+        write(post(submit), "teacher", "{\"rollNumber\":\"CSE101\"}").andExpect(status().isForbidden());
+        write(post(submit), "student", "{\"rollNumber\":\" \"}").andExpect(status().isBadRequest());
+        var submitted = write(post(submit), "student", "{\"rollNumber\":\" CSE101 \"}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING")).andReturn();
+        long requestId = json.readTree(submitted.getResponse().getContentAsString()).get("id").asLong();
+        write(post(submit), "student", "{\"rollNumber\":\"cse101\"}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(requestId));
+        write(post(submit), "student", "{\"rollNumber\":\"CSE102\"}").andExpect(status().isConflict());
+        mvc.perform(as(get(review), "student")).andExpect(status().isForbidden());
+        mvc.perform(as(get(review), "admin")).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(as(get("/api/profile/account"), "student"))
+            .andExpect(jsonPath("$.linkRequest.rollNumber").value("CSE101"));
+        write(put(review + "/" + requestId + "/approve"), "student", "{\"studentId\":101}")
+            .andExpect(status().isForbidden());
+        write(put(review + "/" + requestId + "/approve"), "admin", "{\"studentId\":102}")
+            .andExpect(status().isConflict());
+        write(put(review + "/" + requestId + "/reject"), "admin", "").andExpect(status().isNoContent());
+        mvc.perform(as(get("/api/profile/account"), "student"))
+            .andExpect(jsonPath("$.linkRequest.status").value("REJECTED"));
+
+        var resubmitted = write(post(submit), "student", "{\"rollNumber\":\"CSE101\"}")
+            .andExpect(status().isOk()).andReturn();
+        long newId = json.readTree(resubmitted.getResponse().getContentAsString()).get("id").asLong();
+        assertThat(newId).isNotEqualTo(requestId);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            write(put(review + "/" + newId + "/approve"), "admin", "{\"studentId\":101}")
+                .andExpect(status().isNoContent());
+        }
+        mvc.perform(as(get(review), "admin")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(as(get("/api/profile/account"), "student"))
+            .andExpect(jsonPath("$.academicProfile.id").value(101));
+        write(post(submit), "student", "{\"rollNumber\":\"CSE102\"}").andExpect(status().isConflict());
+    }
+
+    @Test
     void academicLinksAreUniqueAndProfilesAreLimitedToTheSignedInUser() throws Exception {
         String studentPath = "/api/users/" + studentUserId + "/student";
         write(post("/api/students"), "admin", academic(101)).andExpect(status().isCreated());
+        mvc.perform(as(get("/api/profile/account"), "student")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(studentUserId))
+            .andExpect(jsonPath("$.canReadDirectory").value(false))
+            .andExpect(jsonPath("$.academicProfile").value(org.hamcrest.Matchers.nullValue()));
         write(put(studentPath + "/101"), "student", "").andExpect(status().isForbidden());
         write(put(studentPath + "/101"), "admin", "").andExpect(status().isNoContent());
         write(put("/api/users/" + teacherId + "/student/101"), "admin", "").andExpect(status().isConflict());
         mvc.perform(as(get("/api/profile/student"), "student")).andExpect(jsonPath("$.id").value(101))
             .andExpect(jsonPath("$.user").doesNotExist());
+        mvc.perform(as(get("/api/profile/account"), "student"))
+            .andExpect(jsonPath("$.academicProfile.id").value(101));
+        mvc.perform(as(get("/api/profile/account"), "teacher"))
+            .andExpect(jsonPath("$.canReadDirectory").value(true))
+            .andExpect(jsonPath("$.academicProfile").value(org.hamcrest.Matchers.nullValue()));
         mvc.perform(as(get("/api/profile/student"), "teacher")).andExpect(status().isNotFound());
         write(patch("/api/profile"), "student", "{\"email\":\"new@school.test\",\"id\":" + adminId + "}")
             .andExpect(jsonPath("$.id").value(studentUserId)).andExpect(jsonPath("$.email").value("new@school.test"));

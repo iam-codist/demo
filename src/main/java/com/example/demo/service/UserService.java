@@ -18,12 +18,15 @@ public class UserService {
     private final UserRepository users;
     private final RoleRepository roles;
     private final StudentRepository students;
+    private final StudentLinkRequestRepository linkRequests;
     private final PasswordEncoder passwords;
 
-    public UserService(UserRepository users, RoleRepository roles, StudentRepository students, PasswordEncoder passwords) {
+    public UserService(UserRepository users, RoleRepository roles, StudentRepository students,
+                       StudentLinkRequestRepository linkRequests, PasswordEncoder passwords) {
         this.users = users;
         this.roles = roles;
         this.students = students;
+        this.linkRequests = linkRequests;
         this.passwords = passwords;
     }
 
@@ -73,6 +76,19 @@ public class UserService {
         return AccountMapper.toResponse(users.findById(id).orElseThrow(this::missingUser));
     }
     public UserResponse ownProfile(String username) { return AccountMapper.toResponse(account(username)); }
+
+    public AccountProfileResponse accountProfile(String username, boolean canReadDirectory) {
+        UserResponse account = ownProfile(username);
+        boolean student = account.roles().contains("STUDENT");
+        StudentResponse academicProfile = student
+            ? students.findByUser_Id(account.id()).map(StudentMapper::toResponse).orElse(null)
+            : null;
+        StudentLinkRequestResponse linkRequest = student && academicProfile == null
+            ? linkRequests.findFirstByUser_IdOrderByIdDesc(account.id()).map(StudentLinkRequestResponse::from).orElse(null)
+            : null;
+        return new AccountProfileResponse(account, canReadDirectory, academicProfile, linkRequest);
+    }
+
     public StudentResponse ownStudent(String username) {
         return StudentMapper.toResponse(students.findByUser_Username(username)
             .filter(student -> student.getUser().getRoles().stream().anyMatch(role -> role.getName().equals("STUDENT")))
